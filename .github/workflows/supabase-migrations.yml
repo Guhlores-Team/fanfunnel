@@ -185,9 +185,9 @@ jobs:
         # from `npm run gen:types` (this CLI) or Supabase's hosted generator,
         # which emit the same types but may differ in blank lines/indentation.
         # Any change to a name, type or nullability still fails. Both paths use
-        # the hosted generator: the local one (`--db-url`, Docker) emits other
-        # types (Args: Record<PropertyKey, never>, NonNullable<Json>,
-        # ComputedFields), so it can never match the committed file. The
+        # the hosted generator, whose output format Supabase can change without
+        # notice (2026-12: ComputedFields, NonNullable<Json>, Args:
+        # Record<PropertyKey, never>); then commit its regenerated output. The
         # DB-URL path reads them with SUPABASE_TEST_ACCESS_TOKEN, a token
         # scoped to the TEST project only, never the account token, through
         # scripts/ci/hosted-types.mjs (the Management API endpoint the CLI
