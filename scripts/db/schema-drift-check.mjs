@@ -63,6 +63,8 @@
 // as it stood at 0038 (LIVE) and at 0072 (TEST), clean and with one planted
 // violation per check, and 0073 is applied over over-long legacy rows and as
 // a role that is not a superuser.
+// And LIVE's known drift is recreated on a copy at 0038, updated to the newest
+// level and compared with A.
 // Exit code 0 = all builds load, all catalogs match and the probe passes; 1 otherwise.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -200,6 +202,23 @@ function newDb(name) {
   sql(name, `create schema extensions; create extension pgcrypto with schema ${CRYPTO_SCHEMA}; grant usage on schema extensions to public;`);
   loadFile(name, "stub", STUB);
 }
+
+// What LIVE's catalog lacks or has extra compared with a clean 0038 build
+// (read-only fingerprint, 2026-12-22). Bodies that differ only by comments or
+// line endings are left out.
+const OWNER_RW_TABLES = ["wheels", "fans", "fan_passes", "campaigns", "redemptions", "grants", "messages"];
+const LIVE_DRIFT_SQL = `
+alter table public.fan_passes drop column next_server_seed, drop column next_server_seed_hash;
+alter table public.spins drop column client_seed;
+drop function public.org_invite_creator(uuid, text);
+drop function public.org_invite_respond(uuid, boolean);
+drop function public.org_invite_revoke(uuid);
+drop table public.org_invites;
+${OWNER_RW_TABLES.map((t) => `create policy ${t}_rw on public.${t} for all
+  using (creator_id = auth.uid() or public.is_admin()) with check (creator_id = auth.uid() or public.is_admin());`).join("\n")}
+create policy prizes_rw on public.prizes for all
+  using (exists (select 1 from public.wheels w where w.id = wheel_id and (w.creator_id = auth.uid() or public.is_admin())));
+`;
 
 // ------------------------------------------------------------- catalog dump ---
 // One line per object. Function bodies are compared after stripping `--`
@@ -1524,6 +1543,14 @@ try {
   diff("A", A, "B2", catalog("ffb2"));
   diff("A", A, "C", catalog("ffc"));
   diff("A", A, "C2", catalog("ffc2"));
+
+  // LIVE's real starting point is not a clean 0038 (see 0042's header): the
+  // update must still load on it and end in the same catalog.
+  sql("postgres", "create database ffl template ffp38");
+  sql("ffl", LIVE_DRIFT_SQL);
+  if (migrations.filter((m) => m > "0039").every((m) => loadFile("ffl", `${m} over LIVE's drift`, join(SUPABASE, "migrations", m)))) {
+    diff("A", A, "LIVE-shaped 0038 + 0039..N", catalog("ffl"));
+  }
 
   {
     const golive = await probeGoLivePrecheck({ psql, psqlAsync, db38: "ffp38", db72: "ffp72", dbLatest: "ffa" });

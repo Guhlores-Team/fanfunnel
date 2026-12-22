@@ -2459,7 +2459,7 @@ alter table public.spins add column if not exists seed_commitment text
 -- Drift repair for the LIVE databases: migration files were edited after they
 -- had been applied, and db push never re-applies a recorded version, so TEST and
 -- PROD missed those edits. This re-asserts the final definitions of the drifted
--- objects (profiles.notify_* columns, 11 functions + their grants, the fan-spin
+-- objects (profiles.notify_* and 0022 seed columns, 11 functions + their grants, the fan-spin
 -- aggregate trigger, org_invites + policies, the 0032 *_rw policies) and drops
 -- the owner-only *_rw policies 0014 replaced. A no-op on a database built from
 -- this file. See migrations/0042_reconcile_drift.sql for the full list.
@@ -2471,6 +2471,11 @@ alter table public.profiles
   add column if not exists notify_low_balance boolean not null default true;
 alter table public.profiles
   add column if not exists notify_messages boolean not null default true;
+-- 0022_commit_reveal: LIVE records 0022 but never got these three columns, and
+-- 0059 stops without them.
+alter table public.fan_passes add column if not exists next_server_seed text;
+alter table public.fan_passes add column if not exists next_server_seed_hash text;
+alter table public.spins add column if not exists client_seed text;
 
 -- 2. Functions, final definitions.
 -- current_user_active (0032): the active-state gate the *_rw policies call.

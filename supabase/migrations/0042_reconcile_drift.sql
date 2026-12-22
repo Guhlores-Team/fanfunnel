@@ -25,7 +25,10 @@
 --
 -- WHAT IT DOES: re-states each of those objects exactly as the repo's final
 -- migrations define them, so every starting state converges on the repo:
---   1. add the 0025 profiles.notify_* columns if missing;
+--   1. add the 0025 profiles.notify_* columns if missing, and the 0022
+--      fan_passes.next_server_seed / next_server_seed_hash and
+--      spins.client_seed (found missing on PROD on 2026-12-22, added here
+--      before 0042 ever ran on PROD; TEST has them, so it needs no re-run);
 --   2. create-or-replace the eight non-org_invite functions above with their
 --      final bodies,
 --      re-wire trg_sync_fan_spin_aggregate (0035), and re-apply the repo's own
@@ -55,6 +58,11 @@ alter table public.profiles
   add column if not exists notify_low_balance boolean not null default true;
 alter table public.profiles
   add column if not exists notify_messages boolean not null default true;
+-- 0022_commit_reveal: LIVE records 0022 but never got these three columns, and
+-- 0059 stops without them.
+alter table public.fan_passes add column if not exists next_server_seed text;
+alter table public.fan_passes add column if not exists next_server_seed_hash text;
+alter table public.spins add column if not exists client_seed text;
 
 -- 2. Functions, final definitions.
 -- current_user_active (0032): the active-state gate the *_rw policies call.
