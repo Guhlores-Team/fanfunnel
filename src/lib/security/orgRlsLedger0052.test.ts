@@ -195,7 +195,7 @@ check("0052 leaves profiles_update (admin-only) alone", !/profiles_update/.test(
 // grants nothing over that creator.
 const drift = readFileSync(join(ROOT, "scripts", "db", "schema-drift-check.mjs"), "utf8");
 check("drift check imports the org isolation probe", /import \{ ORG_PROBE_SQL, checkOrgProbe \} from "\.\/orgIsolationProbe\.mjs";/.test(drift));
-check("drift check runs it on every build path", /for \(const db of \["ffa", "ffb", "ffc"\]\) \{\s*probeGrants\(db\);\s*probeOrgIsolation\(db\);/.test(drift));
+check("drift check runs it on every build path", /for \(const db of \["ffa", "ffb", "ffc", "ffl"\]\) \{\s*probeGrants\(db\);\s*probeOrgIsolation\(db\);/.test(drift));
 check("drift check keeps the 0052 helpers anon-callable", /"_is_org_member\(uuid\)", "_owns_org_seat\(uuid\)"/.test(drift));
 const probe = readFileSync(join(ROOT, "scripts", "db", "orgIsolationProbe.mjs"), "utf8");
 for (const key of [

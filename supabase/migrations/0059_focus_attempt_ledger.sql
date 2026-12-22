@@ -2,6 +2,11 @@
 -- Legacy fairness proofs are never rewritten. New traffic must not fall back
 -- to the retired split claim/seed/pity/stock writers when this RPC is absent.
 select set_config('fanfunnel.economic_write','on',false);
+-- LIVE records 0022 but never got these two columns. They hold a fan's NEXT
+-- seed, so they are added here, with the guard and the column grants below, and
+-- not in 0042: an earlier commit would let signed-in creators read them.
+alter table public.fan_passes add column if not exists next_server_seed text;
+alter table public.fan_passes add column if not exists next_server_seed_hash text;
 alter table public.prizes add column if not exists boostable boolean not null default false;
 alter table public.fan_passes add column if not exists next_spin_nonce bigint not null default 0;
 alter table public.fan_passes drop constraint if exists fan_passes_next_spin_nonce_check;

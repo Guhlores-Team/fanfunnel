@@ -228,24 +228,18 @@ LIVE project = `ttlogfmogcccwiraaoae`. Same clicks as Part 3, with these differe
 
 - [x] 6.1 🤖 Say **"do the Vercel settings"**. I check and fix: Node.js version 22, Fluid compute on, Git fork
       protection on, the Vercel Toolbar off on Previews. I report back what I changed.
-- [x] 6.2 Skipped (2026-11-20): a second Upstash store is paid-only on this account, and rate-limit keys are
-      already split by environment (`rl:preview:` / `rl:production:`, `src/lib/rateLimit.ts`). Original steps, for later:
-  - Open https://vercel.com/easy-simple-sites/~/stores → **Create Database** → **Upstash** (Redis) → **Continue**.
-  - Name `fanfunnel-preview`, free plan → **Create**.
-  - **Connect Project** → `fanfunnel` → tick **Preview** only (untick Production and Development) → **Connect**.
-  - Open https://vercel.com/easy-simple-sites/fanfunnel/settings/environment-variables . For each of
-    `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_URL`, `REDIS_URL`, `KV_REST_API_READ_ONLY_TOKEN` that shows
-    **Production and Preview** and belongs to the OLD store: **⋯** → **Edit** → untick **Preview** → **Save**.
-  - If anything looks confusing (two of the same name), stop and send me a screenshot.
-
-- [ ] 6.3 👤 **Hold new live code until the database is updated.** Open
-      https://vercel.com/easy-simple-sites/fanfunnel/settings/build-and-deployment#deployment-checks → **Add Checks** →
-      **GitHub** → choose `db-migrations-production` → save. Without this, new code can go live before its database.
-      (If the name is not offered yet, tell me; it may only appear after its first run on `main`.)
-- [ ] 6.4 👤 Open https://vercel.com/easy-simple-sites/fanfunnel/settings/environments/production and check that automatic
-      aliasing (assigning the live address) is **ON**.
-- [ ] 6.5 🤝 Prove the hold before go-live day (`docs/GO_LIVE.md` §5): I prepare a tiny code-only pull request, you merge
-      and approve it, and we check that the live address waits for the approval.
+- [x] 6.2 The rate-limit store (2026-12-22): `fanfunnel-limits` on Upstash's free plan is connected to Preview and
+      Production. The two environments use separate keys inside it (`src/lib/rateLimit.ts`).
+- [ ] 6.3 👤 **Make new live code wait for you.** Open
+      https://vercel.com/easy-simple-sites/fanfunnel/settings/environments/production → **Branch Tracking** → switch
+      **Auto-assign Custom Production Domains** to **OFF** → **Save**. From now on a new live version is built but
+      does not go live until you press **Promote**.
+- [ ] 6.4 🤝 **Practise it (no code changes).** Open https://vercel.com/easy-simple-sites/fanfunnel/deployments → the one
+      marked **Production / Current** → **⋯** → **Redeploy** → **Production** → **Redeploy**. Tell me when it says
+      *Ready*. I check that the live address, and the old `fanfunnel.vercel.app`, still show the version from before.
+      If either moved, we stop and choose another hold. Nothing is lost: it is the same code.
+- [ ] 6.5 (After go-live, step 11.11.) The automatic hold, `db-migrations-production`, can only be chosen once it has
+      run on `main`, and it first runs on go-live day. That is why go-live day uses the **Promote** button.
 
 ---
 
@@ -345,12 +339,24 @@ Environments: tick **Production** only → if the table says *Sensitive: yes*, s
 ## Part 11: Go-live day (🤝 together, about 1 hour, pick a quiet time)
 
 - [ ] 11.1 🤝 Check that today's live backup is listed (Part 1.4 link).
-- [ ] 11.2 🤝 Run the read-only pre-checks together (I tell you exactly what to click and paste).
-- [ ] 11.3 🤝 Copy the chosen test creators' setup to live (you run one command, I guide).
-- [ ] 11.4 👤 Press **Merge** on the pull request. 👤 Then **Approve** the database update GitHub asks about.
-      The live address must keep the old version until that job is green (step 6.3).
+- [ ] 11.2 🤝 Run the read-only pre-check together (I tell you exactly what to click and paste). Every line must say `ok`.
+      Also check that step 6.3 is still **OFF**.
+- [ ] 11.3 👤 **Pause play**, so nobody can lose a spin during the update. Copy everything in
+      https://github.com/Guhlores-Team/fanfunnel/blob/dashboard-redesign/scripts/golive/pause-play.sql , paste it into
+      https://supabase.com/dashboard/project/ttlogfmogcccwiraaoae/sql/new and press **Run**. It says **play is paused**.
+      **Wait 6 minutes.** Fans keep every spin; the wheel just does not turn. Do not use the live dashboard until 11.4e.
+- [ ] 11.4 👤 Press **Merge** on the pull request. The new version is built, but it is not live yet.
+- [ ] 11.4b 👤 **Approve** the database update GitHub asks about. Wait until `db-migrations-production` is **green**.
+      Red? Stop and tell me; do not promote. Play stays paused.
+- [ ] 11.4c 👤 Open https://vercel.com/easy-simple-sites/fanfunnel/deployments → the newest **Production** deployment (I
+      confirm it is the right one) → **⋯** → **Promote** → **Promote**. The new version is now live.
       **If something goes wrong, do NOT press Instant Rollback**: the old version does not work with the updated
       database. Tell me; we pause the site and fix forward (`docs/RUNBOOK.md`).
+- [ ] 11.4d 👤 Sign in on the live site and open one fan link. Both must load.
+- [ ] 11.4e 👤 **Turn play back on.** Same page as 11.3, this time with
+      https://github.com/Guhlores-Team/fanfunnel/blob/main/scripts/golive/resume-play.sql . It says **play is on**.
+      Calling the go-live off **before** 11.4b? Run this file too (from the `dashboard-redesign` branch), and play is
+      back on the old version.
 - [ ] 11.4a 👤 **Within one hour of going live:** sign in as admin → **Admin › System health** → **Run checks now** and
       follow the key-protection prompt. The schema line must say "as this release expects". Skipping this makes the
       nightly job fail and the monitors report a false "down".
@@ -359,4 +365,9 @@ Environments: tick **Production** only → if the table says *Sensitive: yes*, s
 - [ ] 11.7 🤝 The 5-minute check: site opens with the padlock, sign in, one test fan link, a password-reset
       e-mail arrives, an e-mail to support@ arrives, monitors are green.
 - [ ] 11.8 🤖 I turn the Preview login protection back on.
-- [ ] 11.9 👤 From then on, the 5-minute morning routine is `docs/OWNER_CHECKLIST.md`.
+- [ ] 11.9 🤝 Copy the chosen test creators' setup to live (you run one command, I guide). It must come **after** the
+      database update: the copy needs tables that the update creates.
+- [ ] 11.10 👤 From then on, the 5-minute morning routine is `docs/OWNER_CHECKLIST.md`.
+- [ ] 11.11 👤 Switch to the automatic hold for later updates: https://vercel.com/easy-simple-sites/fanfunnel/settings/build-and-deployment#deployment-checks
+      → **Add Checks** → **GitHub** → `db-migrations-production` → save. **Only then** switch 6.3 back **ON**.
+      Before the next real change we prove it with a tiny code-only pull request.

@@ -212,7 +212,7 @@ in Admin › Reports. Treat it as the most urgent thing of the day. Steps, in or
 ## Roll back a deploy
 
 0. **The go-live release is the exception.** The deployment before it is the pre-0039 code, which
-   cannot run on the 0039–0073 schema (fulfilment and spins break). For that release do not use
+   cannot run on the 0039–0074 schema (fulfilment and spins break). For that release do not use
    Instant Rollback: go to **Pause the site**, then fix forward with a new PR.
 1. **Stop the harm:** **[dashboard]** Vercel → Deployments → the previous Production deployment →
    **Instant Rollback**. This takes seconds. It skips the `db-migrations-production` Deployment Check

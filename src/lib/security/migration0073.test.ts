@@ -13,7 +13,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dirname, "../../..");
 const SUPABASE = join(ROOT, "supabase");
 const files = readdirSync(join(SUPABASE, "migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
-const latest = files.at(-1) ?? "";
+const latest = files.find((f) => f.startsWith("0073_")) ?? "";
 const migration = readFileSync(join(SUPABASE, "migrations", latest), "utf8");
 const schema = readFileSync(join(SUPABASE, "schema.sql"), "utf8");
 const combined = readFileSync(join(SUPABASE, "migrations_combined.sql"), "utf8");
@@ -26,7 +26,7 @@ const lastDef = (sql: string, name: string) => {
   return [...sql.matchAll(re)].at(-1)?.[0] ?? "";
 };
 
-check("the newest migration is 0073", latest.startsWith("0073_"));
+check("0073 is the file under test", latest.startsWith("0073_"));
 check("0073 ends on schema_version() = 73", /select 73 \$\$;/.test(migration));
 for (const [name, snapshot] of [["schema.sql", schema], ["migrations_combined.sql", combined]] as const) {
   check(`${name} carries the whole 0073 text`, snapshot.includes(migration.trimEnd()));
@@ -249,7 +249,7 @@ check("INFO: a function owned by another role is skipped with a warning by the s
 // M4: the owner's pre-check (scripts/golive/live-precheck.sql). The drift check runs it at 0038 and 0072; here its shape.
 const precheck = readFileSync(join(ROOT, "scripts/golive/live-precheck.sql"), "utf8");
 const precheckCode = precheck.split("\n").filter((l) => !l.startsWith("--")).join("\n");
-check("M4: the pre-check is one read-only statement returning check, rows_found, verdict", /^\s*with known\(names, cols\) as \(/.test(precheckCode)
+check("M4: the pre-check is one read-only statement returning check, rows_found, verdict", /^\s*with known\(funcs, needed, cols\) as \(/.test(precheckCode)
   && precheckCode.replace(/'(?:[^']|'')*'/g, "''").split(";").filter((part) => part.trim()).length === 1
   && /select name as "check", coalesce\(n, 0\) as rows_found,\s*case when n is null then 'ok \(not in this database yet\)' when n = 0 then 'ok' else stop end as verdict/.test(precheckCode)
   && !/\b(insert into|update public|delete from|alter table|create table|drop |grant |truncate )/i.test(precheckCode));

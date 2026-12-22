@@ -12,7 +12,7 @@ const SPEC = JSON.parse(SPEC_RAW.toString("utf8"));
 export const MANIFEST_SHA256 = "72e4599213e1705712af5c1865877b0a33b1667053412866f5c30b3affb6a2f7";
 export const TEST_REF = "snmcrmhgevfqggxdiomu";
 export const MANAGEMENT_URL = `https://api.supabase.com/v1/projects/${TEST_REF}/database/query`;
-export const SOURCE_SHA256 = "c91468813552d75acdf783dfb0f17b73377afc9e9dc6c66dbcde28c69b7fe2e4";
+export const SOURCE_SHA256 = "0f80189054d130ebf4443c4c5823d2a1b75e42ff1b303067a99e5eea2f1adbcc";
 export const REQUEST_TIMEOUT_MS = 20_000;
 const TARGET_CONFIG = "search_path=public, extensions, pg_temp";
 const refuse = () => { throw new Error("CRYPTO_REPAIR_REFUSED"); };

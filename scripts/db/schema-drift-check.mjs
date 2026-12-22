@@ -63,8 +63,9 @@
 // as it stood at 0038 (LIVE) and at 0072 (TEST), clean and with one planted
 // violation per check, and 0073 is applied over over-long legacy rows and as
 // a role that is not a superuser.
-// And LIVE's known drift is recreated on a copy at 0038, updated to the newest
-// level and compared with A.
+// And LIVE's known drift is recreated on a copy at 0038 that holds legacy rows;
+// the go-live is rehearsed on it (liveUpgradeProbe.mjs), and the result is
+// compared with A and put through the same probes.
 // Exit code 0 = all builds load, all catalogs match and the probe passes; 1 otherwise.
 
 import { createHash, randomUUID } from "node:crypto";
@@ -96,6 +97,7 @@ import { probeLockOrder } from "./lockOrderProbe.mjs";
 import { probeAdvisorHardening } from "./advisorHardeningProbe.mjs";
 import { probeBatch7 } from "./batch7Probe.mjs";
 import { probeGoLivePrecheck } from "./goLivePrecheckProbe.mjs";
+import { probeLiveUpgrade } from "./liveUpgradeProbe.mjs";
 
 const ROOT = join(import.meta.dirname, "../..");
 const SUPABASE = join(ROOT, "supabase");
@@ -288,6 +290,12 @@ select line from (
     from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) g
    where n.nspname = 'public' and c.relkind in ('r','v','m','p','S')
    group by n.nspname, c.relname, g.grantee
+  union all
+  select 'grant|' || n.nspname || '.' || c.relname || '.' || a.attname || '|' || case when g.grantee = 0 then 'PUBLIC' else pg_get_userbyid(g.grantee) end || '|'
+         || string_agg(g.privilege_type || case when g.is_grantable then '*' else '' end, ',' order by g.privilege_type)
+    from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace, aclexplode(a.attacl) g
+   where n.nspname = 'public' and c.relkind in ('r','v','m','p') and not a.attisdropped
+   group by n.nspname, c.relname, a.attname, g.grantee
   union all
   select 'grant|' || fn.nspname || '.' || fn.proname || '(' || fn.args || ')|' || case when g.grantee = 0 then 'PUBLIC' else pg_get_userbyid(g.grantee) end || '|'
          || string_agg(g.privilege_type, ',' order by g.privilege_type)
@@ -1548,9 +1556,13 @@ try {
   // update must still load on it and end in the same catalog.
   sql("postgres", "create database ffl template ffp38");
   sql("ffl", LIVE_DRIFT_SQL);
-  if (migrations.filter((m) => m > "0039").every((m) => loadFile("ffl", `${m} over LIVE's drift`, join(SUPABASE, "migrations", m)))) {
-    diff("A", A, "LIVE-shaped 0038 + 0039..N", catalog("ffl"));
-  }
+  const live = await probeLiveUpgrade({ db: "ffl", migrations: migrations.filter((m) => m > "0039"), psql, psqlAsync, catalog });
+  if (live.bad.length) { failures++; for (const message of live.bad) console.log(`FAIL  go-live rehearsal: ${message}`); }
+  else console.log(`PASS  go-live rehearsal: ${live.checks} checks (LIVE's drift with legacy rows: play paused and resumed, no credit or value lost, no seed exposed)`);
+  diff("A", A, "LIVE-shaped 0038 + 0039..N", catalog("ffl"));
+  // The probes below count accounts and rows, so the rehearsal's rows go first
+  // (the cascade reaches the one row the migrations themselves insert).
+  sql("ffl", "begin; set local session_replication_role = replica; create temp table kept as table public.legal_terms_notice; truncate auth.users cascade; insert into public.legal_terms_notice select * from kept; commit;");
 
   {
     const golive = await probeGoLivePrecheck({ psql, psqlAsync, db38: "ffp38", db72: "ffp72", dbLatest: "ffa" });
@@ -1558,7 +1570,7 @@ try {
     else console.log(`PASS  go-live pre-check: ${golive.checks} checks (scripts/golive/live-precheck.sql is read-only, runs at 0038, 0072 and the newest level, says ok on a clean database and STOP for every planted violation; 0073 applies over an over-long legacy row and as a non-superuser)`);
   }
 
-  for (const db of ["ffa", "ffb", "ffc"]) {
+  for (const db of ["ffa", "ffb", "ffc", "ffl"]) {
     probeGrants(db);
     probeOrgIsolation(db);
     const security = await probeAccountSecurity(db, psql, psqlAsync);

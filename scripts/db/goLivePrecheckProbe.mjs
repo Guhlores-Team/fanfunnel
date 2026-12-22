@@ -23,8 +23,8 @@ const ROOT = join(import.meta.dirname, "../..");
 const PRECHECK = join(ROOT, "scripts/golive/live-precheck.sql");
 const MIGRATION = join(ROOT, "supabase/migrations/0073_batch7_hardening.sql");
 const NOT_YET = "ok (not in this database yet)";
-/** Columns of 0001..0038 that 0042 adds when missing, so the pre-check must not stop on them. */
-const RESTORED_BY_0042 = ["fan_passes.next_server_seed", "fan_passes.next_server_seed_hash", "spins.client_seed", "profiles.notify_new_spin", "profiles.notify_low_balance", "profiles.notify_messages"];
+/** Columns of 0001..0038 that 0042 (or 0059, the seeds) adds when missing: check 77 asks for them only once that has run. */
+const RESTORED = ["fan_passes.next_server_seed", "fan_passes.next_server_seed_hash", "spins.client_seed", "profiles.notify_new_spin", "profiles.notify_low_balance", "profiles.notify_messages"];
 /** Checks each level cannot evaluate yet (the column is created by 0073). */
 const SKIPPED = ["Text over the size limit: creator_applications.decision_reason (500 characters)"];
 
@@ -86,6 +86,10 @@ create function public.zz_precheck_foreign() returns integer language sql as 'se
 alter function public.zz_precheck_foreign() owner to ff_other_owner;
 grant select on public.wishlists to public;
 create function public.zz_precheck_definer() returns integer language sql security definer set search_path = public, pg_temp as 'select 1';
+alter function public.org_remove_creator(uuid, uuid) rename to zz_precheck_renamed;
+alter table public.org_invites drop column created_at cascade;
+select pg_temp.plant('happy_hours', '{"multiplier": 8}');
+select pg_temp.plant('webhooks', '{"event": "spin.won"}');
 `;
 
 /**
@@ -118,10 +122,18 @@ export async function probeGoLivePrecheck({ psql, psqlAsync, db38, db72, dbLates
   check(declared.length >= 45 && new Set(declared.map((c) => c.name)).size === declared.length && new Set(declared.map((c) => c.ord)).size === declared.length, `the pre-check declares its checks once each (${declared.length})`);
   check(declared.every((c) => /^select /.test(c.query) && !c.query.includes(";") && !/\b(insert|update|delete|alter|create|drop|grant|revoke|truncate|copy|call|lock|set)\b/i.test(c.query)), "every check is one SELECT");
   check(declared.every((c) => /^STOP: /.test(c.stop)), "every check has a STOP verdict in plain words");
-  check(/^\s*with known\(names, cols\) as \(/.test(code) && code.replace(/'(?:[^']|'')*'/g, "''").split(";").filter((part) => part.trim()).length === 1, "the pre-check is a single statement (the SQL editor shows one grid)");
+  check(/^\s*with known\(funcs, needed, cols\) as \(/.test(code) && code.replace(/'(?:[^']|'')*'/g, "''").split(";").filter((part) => part.trim()).length === 1, "the pre-check is a single statement (the SQL editor shows one grid)");
   const listed = /'\s*,\s*((?:'[^']*'\s*(?:\|\|)?\s*)+)\)\)/.exec(code)?.[1].match(/[a-z_0-9]+\.[a-z_0-9]+/g) ?? [];
-  const at38 = must(db38, `select c.relname || '.' || a.attname from pg_class c join pg_attribute a on a.attrelid = c.oid where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname <> 'org_invites' and a.attnum > 0 and not a.attisdropped`).split("\n").filter((c) => !RESTORED_BY_0042.includes(c));
+  const at38 = must(db38, `select c.relname || '.' || a.attname from pg_class c join pg_attribute a on a.attrelid = c.oid where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname <> 'org_invites' and a.attnum > 0 and not a.attisdropped`).split("\n").filter((c) => !RESTORED.includes(c));
   check(at38.length > 100 && JSON.stringify([...listed].sort()) === JSON.stringify([...at38].sort()), `the pre-check lists every 0038 column that 0042 does not restore (${listed.length}/${at38.length})`);
+  // The two function lists, by exact signature.
+  const SIG = "p.proname || '(' || replace(replace(oidvectortypes(p.proargtypes), 'public.', ''), ' ', '') || ')'";
+  const functions = (db, extra) => must(db, `select ${SIG} from pg_proc p where p.pronamespace = 'public'::regnamespace ${extra} and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')`).split("\n").filter(Boolean);
+  const [knownFuncs, neededFuncs] = code.slice(code.indexOf("(values ("), code.indexOf("checks(ord")).split(/',\n/).slice(0, 2).map((part) => [...part.matchAll(/[a-z_0-9]+\([^)]*\)/g)].map((m) => m[0]).sort());
+  const definers = [...new Set([db38, db72, dbLatest].flatMap((db) => functions(db, "and p.prosecdef")))].filter((s) => !s.startsWith("zz_")).sort();
+  check(definers.length > 150 && JSON.stringify(knownFuncs) === JSON.stringify(definers), `the pre-check knows every owner-rights function by signature (${knownFuncs.length}/${definers.length})`);
+  const required = functions(db38, "").filter((s) => !s.startsWith("org_invite_")).sort();
+  check(required.length > 20 && JSON.stringify(neededFuncs) === JSON.stringify(required), `the pre-check asks for every 0038 function that 0042 does not restore (${neededFuncs.length}/${required.length})`);
   // DB-03: one row per free-text rule of 0073, with the rule's own expression.
   const migration = readFileSync(MIGRATION, "utf8");
   const rulesAt = migration.indexOf("-- ── DB-03 / ATK N-A");
@@ -161,6 +173,17 @@ export async function probeGoLivePrecheck({ psql, psqlAsync, db38, db72, dbLates
       check(b.status === 0 && b.rows.length === declared.length && missed.length === 0, `at ${level.label} every check says STOP for its planted violation (${missed.join("; ") || b.error})`);
       check(b.rows.filter((row) => skipped.includes(row.name)).every((row) => row.verdict === NOT_YET), `at ${level.label} a skipped check stays skipped`);
     }
+
+    // An overload of a known owner-rights function is not the known function.
+    const overload = clone(db38, "ffpre_overload"); temp.push(overload);
+    must(overload, "create function public.org_create(p_name text, p_extra integer) returns text language sql security definer set search_path = public, pg_temp as 'select null::text'");
+    const extra = run(overload).rows.filter((row) => /^STOP/.test(row.verdict)).map((row) => `${row.name}=${row.n}`);
+    check(JSON.stringify(extra) === JSON.stringify(["Owner-rights functions this release does not know=1"]), `an unexpected overload of a known function is found (${extra.join("; ")})`);
+    // A column 0042 / 0059 restore: fine while that is still to come, STOP once it has run.
+    const late = clone(db72, "ffpre_late"); temp.push(late);
+    must(late, "alter table public.spins drop column client_seed cascade; alter table public.fan_passes drop column next_server_seed cascade;");
+    const lost = run(late).rows.filter((row) => /^STOP/.test(row.verdict)).map((row) => `${row.name}=${row.n}`);
+    check(JSON.stringify(lost) === JSON.stringify(["Columns the update should already have put back=2"]), `a restorable column still missing after its migration is found (${lost.join("; ")})`);
 
     // ---- M2: 0073 over a database at 0072 with over-long legacy rows -----------
     const legacy = clone(db72, "ffpre_m2"); temp.push(legacy);

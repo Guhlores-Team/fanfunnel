@@ -55,7 +55,7 @@ for (const file of ["supabase/migrations/0056_push_subscriptions.sql", "supabase
 }
 const drift = read("scripts/db/schema-drift-check.mjs");
 check("drift check imports approval proof", /import \{ APPROVAL_PROBE_SQL, checkApprovalProbe \} from "\.\/approvalProbe\.mjs"/.test(drift));
-check("every SQL build path runs approval proof", /for \(const db of \["ffa", "ffb", "ffc"\]\) \{[\s\S]*?probeApproval\(db\);/.test(drift));
+check("every SQL build path runs approval proof", /for \(const db of \["ffa", "ffb", "ffc", "ffl"\]\) \{[\s\S]*?probeApproval\(db\);/.test(drift));
 const runtime = read("scripts/security/rls-runtime-test.mjs");
 check("real TEST runtime covers pending/rejected own writes", runtime.includes('for (const approval of ["pending", "rejected"])') && runtime.includes("approval prevents own wheel writes"));
 check("real TEST runtime covers pending/rejected agency callers and targets", runtime.includes("approval prevents seat access") && runtime.includes("approval prevents access to an unapproved target"));

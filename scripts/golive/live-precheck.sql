@@ -9,7 +9,7 @@
 -- "ok (not in this database yet)" means the table or column that check looks
 -- at is only created by the update itself; it is fine.
 --
--- What it covers (migrations 0039..0073): negative ledger values that the
+-- What it covers (migrations 0039..0074): negative ledger values that the
 -- 0052 / 0071 / 0073 CHECKs refuse (0052 drops its CHECK with a warning, then
 -- 0073 stops, which would leave the database half-updated); accounts with two
 -- agencies (0071) or two access requests (0073); report statuses 0064 cannot
@@ -17,56 +17,111 @@
 -- limit switched off); and what the final check of 0073 refuses in the
 -- catalog (tables without row security or a policy, wide-open policies,
 -- objects of another role, rights granted to PUBLIC, unknown owner-rights
--- functions); and columns of 0001..0038 that are missing and that 0042 does not
--- put back. It runs at every migration level from 0038 on: a check whose
+-- functions, by exact signature); columns and functions of 0001..0038 that are
+-- missing and that the update does not put back; and settings the update would
+-- change (happy hours above 5x, webhooks for an event it does not know). It runs at every migration level from 0038 on: a check whose
 -- table or column does not exist yet is skipped, not failed.
 --
 -- scripts/db/goLivePrecheckProbe.mjs (run by the schema drift check) proves
 -- it against a database built to 0038 and one built to 0072, each once clean
 -- (all ok) and once with one planted violation per check (all STOP), and
 -- against the newest level. Keep the free-text rows equal to the DB-03 rule
--- list of 0073 and the function list equal to the SECURITY DEFINER functions
--- the migrations create; the probe fails when they drift.
-with known(names, cols) as (values (
-    '_bingo_ready_error _commit_bingo_bonus _create_pass_grant_core _creator_actor_allowed ' ||
-    '_creator_actor_context_valid _creator_actor_grant_allowed _creator_default_wheel _creator_request_finish ' ||
-    '_creator_request_grant_erased _creator_request_open _creator_request_receipt _default_redemption_due ' ||
-    '_drop_stale_seat_scopes _edit_grant_patch_core _fan_import_result _focus_lifecycle _game_actor_edit_allowed ' ||
-    '_game_feature_allowed _game_has_min_prizes _game_is_chosen _grant_focus_pack_core _grant_pass_spins_core ' ||
-    '_guard_award_cost_snapshot _guard_bingo_prize_change _guard_bingo_state_write _guard_bingo_wheel_lifecycle ' ||
-    '_guard_campaign_game _guard_chosen_game_prizes _guard_creator_application_insert _guard_creator_immutable ' ||
-    '_guard_game_history_delete _guard_game_schedule_prizes _guard_game_settings _guard_happy_hour_tenant ' ||
-    '_guard_new_game_schedule _guard_org_name _guard_profile_public_fields _guard_redemption_stock_unit ' ||
-    '_import_fans_durable_core _is_org_member _lock_wheel_focus_fans _lock_wheel_lifecycle _my_confirmed_email ' ||
-    '_org_invite_throttled _org_owner_state _owns_org _owns_org_seat _preserve_active_admin _release_fan_focus ' ||
-    '_resolve_unlock_requests _resolved_spin_wheel _reward_crypto_inventory _serialize_active_admins ' ||
-    '_session_mfa_satisfied _spin_attempt_context _spin_attempt_receipt _stamp_actor_attribution _sync_org_brief ' ||
-    'add_reward_codes admin_account_stats admin_reserve_account_deletion archive_wheel attach_spin_reward ' ||
-    'award_fan_referral bootstrap_first_admin can_act_for cancel_fan_focus cancel_spin_attempt ' ||
-    'claim_app_error_alert claim_spin commit_spin_attempt create_pass_grant creator_analytics_summary ' ||
-    'creator_fan_summaries creator_link_pass creator_link_tokens creator_media_cap creator_media_unset_background ' ||
-    'creator_obligations creator_redemption_queue creator_reports_review_stamp creator_reports_snapshot ' ||
-    'creator_storage_account creator_storage_complete_remove creator_storage_dispatch creator_storage_finish_upload ' ||
-    'creator_storage_manifest creator_storage_prune creator_storage_publish_media creator_storage_queue_remove ' ||
-    'creator_storage_register_upload creator_storage_security_write creator_storage_work_claim credit_pass_spins ' ||
-    'current_user_active delete_campaign delete_wheel edit_pass_grant ensure_pass_commitment ' ||
-    'erase_fan_reward_values fan_take_break fence_reward_inventory_write finalize_reward_spin get_bingo_card_state ' ||
-    'get_fan_focus_state get_spin_attempt_status grant_focus_pack grant_pass_spins guard_atomic_fan_economy ' ||
-    'guard_atomic_pass_economy guard_atomic_spin_insert guard_delivered_redemption guard_fan_referrer ' ||
-    'guard_grant_tenant guard_redemption_tenant guard_referral_tenant guard_wishlist_tenant handle_new_user ' ||
-    'import_fans import_fans_durable initialize_reward_crypto_canary is_admin issue_creator_actor_context ' ||
-    'my_seat_creators org_account_stats org_add_creator org_add_member org_create org_invite_creator ' ||
-    'org_invite_respond org_invite_revoke org_leave org_remove_creator org_remove_member org_scope_creator ' ||
-    'prepare_spin_attempt protect_reward_crypto_canary read_reward_crypto_canary reconcile_creator_request ' ||
-    'record_app_error record_chase_stock_evidence record_fan_ack record_fan_reward_view record_fan_reward_views ' ||
-    'record_reward_view record_system_health_check record_terms_acceptance release_app_error_alert ' ||
-    'release_reward_code reserve_reward_code reserve_self_account_deletion reset_creator_content ' ||
-    'reward_crypto_inventory_page rollback_claimed_spin run_retention_cleanup run_reward_ledger_invariants ' ||
-    'save_game_wheel save_wheel_prizes scrub_fan_reward_values scrub_fan_traces self_exclude_pass set_chat_settings ' ||
-    'set_creator_note set_creator_theme set_display_name set_fan_chat_mute set_fan_pass_game ' ||
-    'set_leaderboard_enabled set_notification_prefs set_notifications_seen set_onboarding_dismissed ' ||
-    'set_prize_delivery set_public_profile set_pwa_icon_mode set_redemption_state sync_code_prize_stock ' ||
-    'sync_fan_spin_aggregate sync_profile_email webhooks_cap wipe_my_spin_attempts witness_chase_stock_debit ',
+-- list of 0073 and the function lists equal to what the migrations create; the probe fails when they drift.
+with known(funcs, needed, cols) as (values (
+    '_bingo_ready_error(uuid) _commit_bingo_bonus(uuid,jsonb,integer) ' ||
+    '_create_pass_grant_core(uuid,uuid,uuid,uuid,text,integer,integer,integer,uuid,text,uuid,integer) ' ||
+    '_creator_actor_allowed(uuid,uuid,uuid,text,text) _creator_actor_context_valid(uuid,uuid,uuid,text) ' ||
+    '_creator_actor_grant_allowed(uuid,uuid) _creator_actor_grant_allowed(uuid,uuid,uuid,text) ' ||
+    '_creator_default_wheel(uuid,uuid) _creator_default_wheel(uuid,uuid,uuid) ' ||
+    '_creator_request_finish(uuid,uuid,jsonb) _creator_request_grant_erased() ' ||
+    '_creator_request_open(uuid,uuid,uuid,text,text,boolean) _creator_request_receipt(uuid,uuid) ' ||
+    '_default_redemption_due() _drop_stale_seat_scopes() _edit_grant_patch_core(uuid,uuid,jsonb) ' ||
+    '_fan_import_result(uuid,boolean) _focus_lifecycle() _game_actor_edit_allowed(uuid,uuid) ' ||
+    '_game_actor_edit_allowed(uuid,uuid,uuid) _game_feature_allowed(uuid,text) _game_has_min_prizes(uuid) ' ||
+    '_game_is_chosen(uuid) _grant_focus_pack_core(uuid,uuid,uuid,uuid,uuid,uuid) ' ||
+    '_grant_pass_spins_core(uuid,uuid,uuid,uuid,integer,integer,integer,uuid) _guard_award_cost_snapshot() ' ||
+    '_guard_bingo_prize_change() _guard_bingo_state_write() _guard_bingo_wheel_lifecycle() ' ||
+    '_guard_campaign_game() _guard_chosen_game_prizes() _guard_creator_application_insert() ' ||
+    '_guard_creator_immutable() _guard_game_history_delete() _guard_game_schedule_prizes() ' ||
+    '_guard_game_settings() _guard_happy_hour_tenant() _guard_new_game_schedule() _guard_org_name() ' ||
+    '_guard_profile_public_fields() _guard_redemption_stock_unit() ' ||
+    '_import_fans_durable_core(uuid,uuid,text,jsonb) _is_org_member(uuid) _lock_wheel_focus_fans(uuid,uuid) ' ||
+    '_lock_wheel_lifecycle(uuid) _my_confirmed_email() _org_invite_throttled(uuid) _org_owner_state() ' ||
+    '_owns_org(uuid) _owns_org_seat(uuid) _preserve_active_admin() _release_fan_focus(uuid) ' ||
+    '_resolve_unlock_requests() _resolved_spin_wheel(uuid) _reward_crypto_inventory() ' ||
+    '_serialize_active_admins() _session_mfa_satisfied() _spin_attempt_context(uuid) ' ||
+    '_spin_attempt_context(uuid,uuid) _spin_attempt_receipt(uuid,boolean) _stamp_actor_attribution() ' ||
+    '_sync_org_brief() add_reward_codes(uuid,uuid,jsonb) admin_account_stats() ' ||
+    'admin_reserve_account_deletion(uuid) archive_wheel(uuid) attach_spin_reward() ' ||
+    'award_fan_referral(uuid,uuid) bootstrap_first_admin(uuid,text) can_act_for(uuid,text) ' ||
+    'cancel_fan_focus(uuid,uuid,uuid) cancel_fan_focus(uuid,uuid,uuid,uuid) ' ||
+    'cancel_fan_focus(uuid,uuid,uuid,uuid,uuid) cancel_spin_attempt(uuid,text,text,text) ' ||
+    'claim_app_error_alert(integer,uuid) claim_spin(text) ' ||
+    'commit_spin_attempt(uuid,text,text,jsonb,jsonb,jsonb,jsonb) ' ||
+    'create_pass_grant(uuid,uuid,uuid,uuid,text,integer,integer,integer,uuid,text,uuid,integer,uuid) ' ||
+    'create_pass_grant(uuid,uuid,uuid,uuid,uuid,text,integer,integer,integer,uuid,text,uuid,integer,uuid) ' ||
+    'creator_analytics_summary(uuid,integer) ' ||
+    'creator_fan_summaries(uuid,text,timestampwithtimezone,uuid,integer) creator_link_pass(text) ' ||
+    'creator_link_tokens(uuid,uuid) creator_media_cap() creator_media_unset_background() ' ||
+    'creator_obligations(uuid) creator_redemption_queue(text,text,timestampwithtimezone,uuid,integer,uuid) ' ||
+    'creator_redemption_queue(text,text,timestampwithtimezone,uuid,integer,uuid,uuid,uuid) ' ||
+    'creator_reports_review_stamp() creator_reports_snapshot() ' ||
+    'creator_storage_account(text,uuid,boolean,uuid,uuid,text,text) creator_storage_complete_remove(uuid) ' ||
+    'creator_storage_dispatch(text,uuid,uuid,text,uuid,uuid,uuid,text,boolean) ' ||
+    'creator_storage_finish_upload(uuid,text) creator_storage_manifest(uuid,uuid,uuid,text,jsonb) ' ||
+    'creator_storage_prune(integer) creator_storage_publish_media(uuid,text,integer,integer,integer) ' ||
+    'creator_storage_queue_remove(uuid,jsonb,uuid,boolean) ' ||
+    'creator_storage_register_upload(uuid,uuid,text,text) creator_storage_security_write() ' ||
+    'creator_storage_work_claim(integer) credit_pass_spins(uuid,integer) current_user_active() ' ||
+    'delete_campaign(uuid,uuid) delete_wheel(uuid) delete_wheel(uuid,boolean) ' ||
+    'edit_pass_grant(uuid,uuid,integer,integer,integer,uuid,boolean,boolean,boolean) ' ||
+    'edit_pass_grant(uuid,uuid,uuid,jsonb,uuid) edit_pass_grant(uuid,uuid,uuid,uuid,jsonb,uuid) ' ||
+    'ensure_pass_commitment(text) erase_fan_reward_values() fan_take_break(text,timestampwithtimezone) ' ||
+    'fence_reward_inventory_write() finalize_reward_spin(jsonb,jsonb) get_bingo_card_state(text) ' ||
+    'get_fan_focus_state(text) get_spin_attempt_status(uuid,text,text) ' ||
+    'grant_focus_pack(uuid,uuid,uuid,uuid,uuid,uuid,uuid) ' ||
+    'grant_focus_pack(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) ' ||
+    'grant_pass_spins(uuid,uuid,uuid,uuid,integer,integer,integer,uuid,uuid) ' ||
+    'grant_pass_spins(uuid,uuid,uuid,uuid,uuid,integer,integer,integer,uuid,uuid) guard_atomic_fan_economy() ' ||
+    'guard_atomic_pass_economy() guard_atomic_spin_insert() guard_delivered_redemption() guard_fan_referrer() ' ||
+    'guard_grant_tenant() guard_redemption_tenant() guard_referral_tenant() guard_wishlist_tenant() ' ||
+    'handle_new_user() import_fans(jsonb) import_fans_durable(uuid,uuid,text,jsonb,uuid) ' ||
+    'import_fans_durable(uuid,uuid,uuid,text,jsonb,uuid) ' ||
+    'initialize_reward_crypto_canary(jsonb,text,uuid,uuid) is_admin() issue_creator_actor_context(uuid,text) ' ||
+    'my_seat_creators() my_seat_creators(integer) org_account_stats(uuid) org_add_creator(uuid,text) ' ||
+    'org_add_member(uuid,text,org_role) org_create(text) org_invite_creator(uuid,text) ' ||
+    'org_invite_respond(uuid,boolean) org_invite_revoke(uuid) org_leave(uuid) org_remove_creator(uuid,uuid) ' ||
+    'org_remove_member(uuid) org_scope_creator(uuid,uuid,boolean) prepare_spin_attempt(uuid,text,text) ' ||
+    'protect_reward_crypto_canary() read_reward_crypto_canary() ' ||
+    'reconcile_creator_request(uuid,uuid,uuid,text,boolean,boolean) ' ||
+    'reconcile_creator_request(uuid,uuid,uuid,uuid,text,boolean,boolean) ' ||
+    'record_app_error(text,text,text,text,text,text,text,integer) record_chase_stock_evidence() ' ||
+    'record_fan_ack(text,text,text) record_fan_reward_view(uuid,text) record_fan_reward_views(uuid[],text) ' ||
+    'record_reward_view(uuid) record_system_health_check(text,text,jsonb) record_terms_acceptance(uuid,text) ' ||
+    'release_app_error_alert(uuid) release_reward_code(uuid) reserve_reward_code(uuid,uuid) ' ||
+    'reserve_self_account_deletion(uuid) reset_creator_content(uuid,uuid,uuid) ' ||
+    'reward_crypto_inventory_page(text,integer) rollback_claimed_spin(text,uuid) ' ||
+    'run_retention_cleanup(integer,integer,integer,integer,integer) run_reward_ledger_invariants(integer) ' ||
+    'save_game_wheel(uuid,uuid,jsonb,jsonb,uuid) save_game_wheel(uuid,uuid,uuid,jsonb,jsonb,uuid) ' ||
+    'save_game_wheel(uuid,uuid,uuid,jsonb,jsonb,uuid,boolean,timestampwithtimezone) ' ||
+    'save_wheel_prizes(uuid,uuid,jsonb) save_wheel_prizes(uuid,uuid,jsonb,timestampwithtimezone) ' ||
+    'scrub_fan_reward_values(uuid) scrub_fan_traces() self_exclude_pass(text) set_chat_settings(text,text) ' ||
+    'set_creator_note(text,text) set_creator_theme(jsonb) set_display_name(text) ' ||
+    'set_fan_chat_mute(text,boolean) set_fan_pass_game(uuid,uuid,uuid,uuid,uuid) ' ||
+    'set_leaderboard_enabled(boolean) set_notification_prefs(boolean,boolean,boolean) ' ||
+    'set_notifications_seen() set_onboarding_dismissed(boolean) ' ||
+    'set_prize_delivery(uuid,uuid,text,text,text,smallint) set_public_profile(text,text,text) ' ||
+    'set_pwa_icon_mode(text) set_redemption_state(uuid,uuid,jsonb) sync_code_prize_stock() ' ||
+    'sync_fan_spin_aggregate() sync_profile_email() webhooks_cap() wipe_my_spin_attempts() ' ||
+    'witness_chase_stock_debit()',
+    '_owns_org(uuid) admin_account_stats() admin_reserve_account_deletion(uuid) can_act_for(uuid,text) ' ||
+    'claim_spin(text) credit_pass_spins(uuid,integer) current_user_active() handle_new_user() ' ||
+    'import_fans(jsonb) is_admin() org_account_stats(uuid) org_add_creator(uuid,text) ' ||
+    'org_add_member(uuid,text,org_role) org_create(text) org_remove_creator(uuid,uuid) ' ||
+    'org_remove_member(uuid) org_scope_creator(uuid,uuid,boolean) rollback_claimed_spin(text,uuid) ' ||
+    'set_chat_settings(text,text) set_creator_note(text,text) set_display_name(text) ' ||
+    'set_leaderboard_enabled(boolean) set_notification_prefs(boolean,boolean,boolean) ' ||
+    'set_onboarding_dismissed(boolean) set_public_profile(text,text,text) sync_fan_spin_aggregate()',
     'autopilot_dismissals.creator_id autopilot_dismissals.dedupe_key autopilot_dismissals.snooze_until ' ||
     'autopilot_dismissals.created_at campaign_packs.id campaign_packs.creator_id campaign_packs.campaign_id ' ||
     'campaign_packs.label campaign_packs.spins campaign_packs.amount_cents campaign_packs.bonus_spins ' ||
@@ -201,10 +256,18 @@ checks(ord, name, needs, query, stop) as (values
       'STOP: something in the public schema belongs to a different database role than the one running this check, so the update cannot change it. Do not go live; send this line to the developer.'),
   (73, 'Table rights given to PUBLIC', array[]::text[], 'select count(*) as n from information_schema.table_privileges where table_schema = ''public'' and grantee = ''PUBLIC''',
       'STOP: a table in the public schema grants rights to every database role (PUBLIC); the update''s final check may refuse it. Do not go live; send this line to the developer.'),
-  (74, 'Owner-rights functions this release does not know', array[]::text[], 'select count(*) as n from pg_proc f where f.pronamespace = ''public''::regnamespace and f.prosecdef and not exists (select 1 from pg_depend d where d.classid = ''pg_proc''::regclass and d.objid = f.oid and d.deptype = ''e'') and f.proname <> all (string_to_array((select names from known), '' ''))',
+  (74, 'Owner-rights functions this release does not know', array[]::text[], 'select count(*) as n from pg_proc f where f.pronamespace = ''public''::regnamespace and f.prosecdef and not exists (select 1 from pg_depend d where d.classid = ''pg_proc''::regclass and d.objid = f.oid and d.deptype = ''e'') and f.proname || ''('' || replace(replace(oidvectortypes(f.proargtypes), ''public.'', ''''), '' '', '''') || '')'' <> all (string_to_array((select funcs from known), '' ''))',
       'STOP: a function that runs with owner rights is not part of this release, and the update''s final check may refuse it. Do not go live; send this line to the developer.'),
   (75, 'Columns the update relies on that are missing', array[]::text[], 'select count(*) as n from unnest(string_to_array((select cols from known), '' '')) need where not exists (select 1 from pg_attribute a where a.attrelid = to_regclass(''public.'' || split_part(need, ''.'', 1)) and a.attname = split_part(need, ''.'', 2) and a.attnum > 0 and not a.attisdropped)',
-      'STOP: this database is missing a column that an earlier update should have created, so the update would stop halfway. Do not go live; send this line to the developer.')
+      'STOP: this database is missing a column that an earlier update should have created, so the update would stop halfway. Do not go live; send this line to the developer.'),
+  (76, 'Functions the update relies on that are missing', array[]::text[], 'select count(*) as n from unnest(string_to_array((select needed from known), '' '')) need where not exists (select 1 from pg_proc f where f.pronamespace = ''public''::regnamespace and f.proname || ''('' || replace(replace(oidvectortypes(f.proargtypes), ''public.'', ''''), '' '', '''') || '')'' = need) and not (split_part(need, ''('', 1) in (''claim_spin'', ''rollback_claimed_spin'', ''credit_pass_spins'', ''import_fans'') and exists (select 1 from pg_attribute a where a.attrelid = to_regclass(''public.creator_applications'') and a.attname = ''decision_reason''))',
+      'STOP: this database is missing a function that an earlier update should have created, so the update would stop halfway. Do not go live; send this line to the developer.'),
+  (77, 'Columns the update should already have put back', array[]::text[], 'select count(*) as n from (values (''org_invites'', ''id'', ''org_invites''), (''org_invites'', ''org_id'', ''org_invites''), (''org_invites'', ''email'', ''org_invites''), (''org_invites'', ''status'', ''org_invites''), (''org_invites'', ''created_at'', ''org_invites''), (''profiles'', ''notify_new_spin'', ''fan_checkins''), (''profiles'', ''notify_low_balance'', ''fan_checkins''), (''profiles'', ''notify_messages'', ''fan_checkins''), (''spins'', ''client_seed'', ''fan_checkins''), (''fan_passes'', ''next_server_seed'', ''focus_creator_config''), (''fan_passes'', ''next_server_seed_hash'', ''focus_creator_config'')) need(tbl, col, marker) where to_regclass(''public.'' || need.marker) is not null and not exists (select 1 from pg_attribute a where a.attrelid = to_regclass(''public.'' || need.tbl) and a.attname = need.col and a.attnum > 0 and not a.attisdropped)',
+      'STOP: this database is missing a column that the update can no longer put back. Do not go live; send this line to the developer.'),
+  (78, 'Happy hours above 5x (the update lowers them to 5x)', array['happy_hours.multiplier']::text[], 'select count(*) as n from public.happy_hours where multiplier > 5',
+      'STOP: the update would lower these happy hours to 5x. Do not go live before the owner has agreed; send this line to the developer.'),
+  (79, 'Webhooks for an event the update does not know', array['webhooks.event']::text[], 'select count(*) as n from public.webhooks where event not in (''prize_pending'', ''prize_delivered'', ''all'')',
+      'STOP: the update would switch these webhooks to "prize pending". Do not go live before the owner has agreed; send this line to the developer.')
 ),
 ran as (
   select c.ord, c.name, c.stop,
@@ -215,7 +278,7 @@ ran as (
                     where a.attrelid = to_regclass('public.' || split_part(need, '.', 1))
                       and a.attname = split_part(need, '.', 2) and a.attnum > 0 and not a.attisdropped))
               then null
-              else substring(query_to_xml(replace(replace(c.query, '(select names from known)', quote_literal((select names from known))), '(select cols from known)', quote_literal((select cols from known))), false, true, '')::text from '<n>(-?[0-9]+)</n>')::bigint
+              else substring(query_to_xml(replace(replace(replace(c.query, '(select funcs from known)', quote_literal((select funcs from known))), '(select needed from known)', quote_literal((select needed from known))), '(select cols from known)', quote_literal((select cols from known))), false, true, '')::text from '<n>(-?[0-9]+)</n>')::bigint
          end as n
     from checks c
 )

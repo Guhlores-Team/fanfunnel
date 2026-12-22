@@ -233,11 +233,21 @@ production domain until the named GitHub check on the same commit succeeds.
 - `node scripts/test/db-before-code.test.mjs` (CI `verify` job) pins the
   trigger, the job name, the push-then-verify order and this section.
 
-Owner setup, once (nothing in the repo can turn it on):
+**The first release cannot use this check.** `main` still holds the old workflow, whose job has no such name and is
+path-filtered, so Vercel cannot offer the check and a rehearsal on `main` cannot produce it. The first release holds
+the code by hand instead: **Auto-assign Custom Production Domains** is OFF
+([Vercel → Settings → Environments → Production → Branch Tracking](https://vercel.com/easy-simple-sites/fanfunnel/settings/environments/production)),
+so the merge builds a staged Production deployment that goes live only when the owner presses **Promote**, after
+`db-migrations-production` is green. Promotion does not rebuild.
+
+- [ ] **OWNER**: Before go-live day, turn that setting OFF.
+- [ ] **OWNER + AGENT**: Prove it without touching `main`: redeploy the current Production deployment and check that every live address still serves the earlier deployment id. Vercel's documentation speaks of "custom production domains" and does not say what happens to `fanfunnel.vercel.app`, so this proof must cover that address too. If it moved, stop and agree another hold first.
+
+Owner setup after the first release, once (nothing in the repo can turn it on). Do it in this order:
 
 - [ ] **OWNER**: In [Vercel → Settings → Build and Deployment → Deployment Checks](https://vercel.com/easy-simple-sites/fanfunnel/settings/build-and-deployment#deployment-checks), select **Add Checks** → **GitHub** and require exactly `db-migrations-production`.
-- [ ] **OWNER**: In [Vercel → Settings → Environments → Production](https://vercel.com/easy-simple-sites/fanfunnel/settings/environments/production), confirm automatic aliasing for Production is ON (Deployment Checks only promote with it on).
-- [ ] **OWNER + AGENT**: Prove it on a **code-only** merge first (a one-line PR to `main` that changes no migration, before the real release): the new Production deployment shows the check as pending and stays un-aliased until `db-migrations-production` is approved and green, then is promoted. Vercel's documentation describes the hold for "custom production domains"; LIVE today is the default `fanfunnel.vercel.app` alias, so this proof must show that alias held too. If it is not held, the release merge needs `FF_MAINTENANCE=1` for the window between the merge and the green job (`RUNBOOK.md` § Pause the site). Record the deployment and run links.
+- [ ] **OWNER**: In [Vercel → Settings → Environments → Production](https://vercel.com/easy-simple-sites/fanfunnel/settings/environments/production), turn **Auto-assign Custom Production Domains** back ON, after the check above is required (Deployment Checks only promote with it on; ON without the check means no hold at all).
+- [ ] **OWNER + AGENT**: Prove it on a **code-only** merge first (a one-line PR to `main` that changes no migration, before the next real release): the new Production deployment shows the check as pending and stays un-aliased until `db-migrations-production` is approved and green, then is promoted. Vercel's documentation describes the hold for "custom production domains"; this proof must show the `fanfunnel.vercel.app` alias held too. (`FF_MAINTENANCE` cannot cover the first release: the code on `main` before it does not read it.) Record the deployment and run links.
 - [ ] **OWNER**: The `production` environment's required reviewer now applies to every `main` push. Approving a code-only run is approving a verified no-op; rejecting it keeps the old deployment live.
 
 ### The backup gate (batch 7, SC-01 / OPS-03)
@@ -256,15 +266,24 @@ into a job log), so the gate verifies instead of creating. Pinned by
 
 Residual gaps, stated plainly:
 
-- **Owner setting.** Until the Deployment Check is configured in Vercel, this
-  is not enforced; the repo cannot verify the setting. **Force Promote**,
+- **Owner setting.** Until the Deployment Check is configured in Vercel, or
+  auto-assign is OFF for the first release, nothing holds the code; the repo
+  cannot verify either setting. **Force Promote**,
   Instant Rollback, `vercel --prod` and a manual redeploy bypass it.
 - **The first release is not expand-only.** `main` serves pre-0039 code;
   0069 revokes `INSERT` on `redemptions` from sessions, 0071 revokes `DELETE`
-  on wheels and campaigns, 0070 changes the spin RPCs. Once 0039–0073 are
+  on wheels and campaigns, 0070 changes the spin RPCs. Once 0039–0074 are
   applied, an **Instant Rollback to that old deployment breaks fulfilment and
   spins**. For this release, rollback means pausing the site and fixing
   forward (`RUNBOOK.md` § Roll back a deploy).
+- **Play is paused for the first release.** The old site spends a credit, then
+  records the play in a separate request, so a play that straddles the update
+  could lose the credit. The owner runs `scripts/golive/pause-play.sql` in the
+  LIVE SQL editor and waits 6 minutes; a trigger then refuses every spend of a
+  fan's balance, on the old and the new version, until
+  `scripts/golive/resume-play.sql`. Refunds and grants still work.
+  `scripts/db/liveUpgradeProbe.mjs` (in the drift check) rehearses this on a
+  LIVE-shaped database with rows. These two pastes are the only hand-run writes.
 - **Old code meets the new schema.** The previous deployment keeps serving
   while migrations apply, so every migration must stay compatible with the
   code already live (expand, then contract in a later release). The check
@@ -276,7 +295,7 @@ Residual gaps, stated plainly:
   never be promoted; the newer commit carries its migrations.
 - **Runtime schema-version check (0067): flags, does not fail closed.**
   `public.schema_version()` returns the migration level the database was
-  built to (73 after 0073). It is a constant every migration redefines with
+  built to (74 after 0074). It is a constant every migration redefines with
   its own number, not a read of `supabase_migrations.schema_migrations`: that
   table is not exposed through the Data API and is empty when SQL was pasted
   by hand, while the constant travels with the schema itself.
@@ -304,8 +323,11 @@ Work through it in order on the day; every line names the mistake it prevents.
 - [ ] **OWNER**: Read-only `supabase migration list --linked` against LIVE (or ask the agent for the exact command with the password entered by you): the Remote column must list 0001–0038. If it lists fewer, `docs/auto-migration-reconcile.sql` runs first, or `db push` re-runs 0001 against a populated database. Paste the result into the release note and update the status block at the top of `.github/workflows/supabase-migrations.yml`.
 - [ ] **OWNER + AGENT**: The multi-agency check and the two 0073 checks (SQL below) return what they should, and the 0072 browser-role check has been rehearsed on a fresh TEST clone of LIVE's schema: a failure at 0071 leaves 0039–0070 applied with no rollback, while the old code keeps serving.
 - [ ] **OWNER**: Today's LIVE backup is listed (the gate checks it too).
-- [ ] **OWNER**: Merge the PR (section 8). Vercel builds Production; the migration job waits for your approval.
-- [ ] **OWNER**: Approve `db-migrations-production` only after the lines above. Watch it: backup gate → `db push` → history read-back → green. The Production deployment must stay un-aliased until then (Deployment Check) and be promoted after.
+- [ ] **OWNER**: Auto-assign Custom Production Domains is OFF (above).
+- [ ] **OWNER**: Run `scripts/golive/pause-play.sql` on LIVE ("play is paused") and wait 6 minutes. Calling it off before the approval: run `scripts/golive/resume-play.sql`.
+- [ ] **OWNER**: Merge the PR (section 8). Vercel builds a staged Production deployment; the migration job waits for your approval.
+- [ ] **OWNER**: Approve `db-migrations-production` only after the lines above. Watch it: backup gate → `db push` → history read-back → green. The Production deployment must stay un-aliased until then. Red: do not promote, leave play paused, call the agent.
+- [ ] **OWNER + AGENT**: Confirm the staged deployment is the merge commit, then **Promote** it. Open the site and one fan link, then run `scripts/golive/resume-play.sql` ("play is on").
 - [ ] **OWNER**: Admin › System health on LIVE: schema "as this release expects", **Run checks now**, initialize the canary (above). Open one fan link and one `/verify/<id>` link.
 - [ ] **OWNER**: Do **not** use Instant Rollback for this release (the previous deployment is pre-0039 code). If something is wrong: pause the site, then fix forward.
 
@@ -318,7 +340,7 @@ establish ordering; the Deployment Check above does, once configured.
 
 - [ ] **OWNER + AGENT**: Prepare and approve a concrete release plan before any main merge. One option is owner-run pre-application of the exact reviewed migrations while the old code remains safely served, but only after proving old-code/new-schema compatibility. If that cannot be proved, prepare a separately reviewed traffic/deployment hold and restoration plan. Do not assume additive numbering makes an old deployment compatible; later auth/RPC contracts can deliberately retire old calls.
 - [ ] **OWNER**: Verify a recoverable LIVE backup and the original-key backup, intended project identity and actual migration history. Keep LIVE credentials in approved private controls; the agent does not obtain or use them. Never run `supabase/reset.sql` on LIVE.
-- [ ] **OWNER + AGENT**: Compare actual LIVE schema/history with the final checked commit, including required migrations 0001–0073 and any subsequently reviewed additions. Record exactly which migrations are missing; do not use a stale hardcoded “already applied” list. Required later scope includes 0059 Focus, 0060 Scratch, 0061 Bingo, 0062 account security, 0063 operational integrity, 0064 completeness gaps, 0065 per-fan game pins and batch-3 hardening, 0066 agency seat scopes, the approval notice and alert release, 0067 cancelled-prize stock and `schema_version()`, 0068 tenant boundaries, 0069 batch-4 integration hardening, 0070 one game resolution per play (the stress D4 deadlock), 0071 ledger guards, one agency per owner and lock order, 0072 advisor hardening (browser-role function privileges, foreign-key indexes, per-statement `auth.uid()` in 32 policies, the Terms version in `legal_terms_version()`, the fan-deletion redemption scrub), and 0073 batch-7 hardening (a row can never change creator, concurrency fixes on plays and prizes, link expiry, the delivery promise, the agency owner's seat and notices, consent evidence, the Terms change notice, retention of declined applications).
+- [ ] **OWNER + AGENT**: Compare actual LIVE schema/history with the final checked commit, including required migrations 0001–0074 and any subsequently reviewed additions. Record exactly which migrations are missing; do not use a stale hardcoded “already applied” list. Required later scope includes 0059 Focus, 0060 Scratch, 0061 Bingo, 0062 account security, 0063 operational integrity, 0064 completeness gaps, 0065 per-fan game pins and batch-3 hardening, 0066 agency seat scopes, the approval notice and alert release, 0067 cancelled-prize stock and `schema_version()`, 0068 tenant boundaries, 0069 batch-4 integration hardening, 0070 one game resolution per play (the stress D4 deadlock), 0071 ledger guards, one agency per owner and lock order, 0072 advisor hardening (browser-role function privileges, foreign-key indexes, per-statement `auth.uid()` in 32 policies, the Terms version in `legal_terms_version()`, the fan-deletion redemption scrub), and 0073 batch-7 hardening (a row can never change creator, concurrency fixes on plays and prizes, link expiry, the delivery promise, the agency owner's seat and notices, consent evidence, the Terms change notice, retention of declined applications), and 0074 (an agency owner always holds the owner seat).
 - [ ] **OWNER + AGENT**: If historical SQL was pasted manually, investigate history/schema divergence with a separate reviewed reconciliation plan and backup. Do not mark a migration applied merely to make CI green, infer execution from a history row, or assume a rerun is harmless.
 - [ ] **OWNER + AGENT**: Review the existing ledger prechecks and migration-specific constraints on actual data, including negative balances/grants, stock and costs. A warning or skipped constraint is not proof of the intended invariant. Resolve unexpected counts before proceeding; do not repair financial records automatically.
 - [ ] **OWNER**: Before any merge that brings migration 0071 (and with it 0072), check on LIVE that nobody owns more than one agency. 0071 allows one agency per account and stops with an error if it finds an account that owns two or more. The check only reads data and changes nothing. In the LIVE project, open **SQL Editor**, paste this line and press **Run**:
@@ -334,15 +356,18 @@ establish ordering; the Deployment Check above does, once configured.
   2. Open the SQL Editor of the project: TEST https://supabase.com/dashboard/project/snmcrmhgevfqggxdiomu/sql/new, LIVE https://supabase.com/dashboard/project/ttlogfmogcccwiraaoae/sql/new
   3. Paste, press **Run**. One table comes back: `check`, `rows_found`, `verdict`.
   - **Every verdict starts with `ok`** (or `ok (not in this database yet)`): this step is done.
-  - **Any verdict starts with `STOP`**: do not merge. Copy that row to the agent. It covers the multi-agency check above, negative balances, duplicate access requests, over-long text that 0073 would leave unprotected, and anything in the database the final 0073 check would refuse.
+  - **Any verdict starts with `STOP`**: do not merge. Copy that row to the agent. It covers the multi-agency check above, negative balances, duplicate access requests, missing functions and columns, happy hours above 5x and webhook events the update would change, over-long text that 0073 would leave unprotected, and anything in the database the final 0073 check would refuse.
 
 - [ ] **AGENT**: Replay caveat for 0073. `supabase/schema.sql` rebuilds a database from nothing and is safe on an empty one. Replaying it over a database that already holds batch-7 creator notices (`agency_dissolved`, `agency_owner_suspended`, `game_unlock_request`) fails where 0071 re-adds its narrower notice-kind rule. Never replay `schema.sql` or older migrations over TEST or LIVE; the workflow's `db push` applies only what is missing.
 - [ ] **OWNER + AGENT**: 0072 ends with a check that stops it (nothing is applied) if a browser role (`anon`, or `authenticated` outside the reviewed list in the migration header) can still execute a SECURITY DEFINER function on LIVE; the error names each one. TEST showed one such drift (`org_add_creator`), which 0072 revokes itself. If LIVE names another, compare it with the migrations before deciding; do not widen the list to make it pass. Leaked-password protection is a Supabase Auth setting the owner turns on in TEST and LIVE (Authentication, Settings); no migration covers it.
-- [ ] **OWNER**: **One story on who applies LIVE migrations (batch 7, OPS3-03 D7):** the workflow does, not a person. The owner merges the PR, then approves the `db-migrations-production` run in the `production` environment; that run verifies a LIVE backup, runs the pinned CLI's `supabase db push` in strict numeric order and reads the history back. Nobody runs `db push` from a laptop, nobody pastes SQL, and the agent never holds LIVE credentials. The only hand-run command on LIVE before merge day is the read-only `supabase migration list --linked` in the merge-day checklist above (and the reconcile SQL if it shows a gap). This runbook is not an instruction to execute anything now.
+- [ ] **OWNER**: **One story on who applies LIVE migrations (batch 7, OPS3-03 D7):** the workflow does, not a person. The owner merges the PR, then approves the `db-migrations-production` run in the `production` environment; that run verifies a LIVE backup, runs the pinned CLI's `supabase db push` in strict numeric order and reads the history back. Nobody runs `db push` from a laptop, nobody pastes migration SQL (the two play-pause files above are the only paste), and the agent never holds LIVE credentials. The only hand-run command on LIVE before merge day is the read-only `supabase migration list --linked` in the merge-day checklist above (and the reconcile SQL if it shows a gap). This runbook is not an instruction to execute anything now.
 - [ ] **OWNER + AGENT**: Record actual completed application, re-read history and compare generated database types/schema with the exact release contract. Check Advisors and relevant invariants/security expectations. A success message or manually inserted history record is not enough. Failed, partial or uncertain application stops release pending inspection.
 - [ ] **OWNER**: Confirm the reviewed DB-before-code plan is complete and authorizes admission of the new code only after every prerequisite is verified.
 
 ## 6. Optional chosen TEST data transfer — separate approval
+
+**Only after section 5 is finished on LIVE** (migrations applied, history read back, new version promoted): the tool reads
+tables and columns that 0059 and later create, so it stops on the old database.
 
 The owner wants to keep selected TEST work at go-live. The tool is
 [`scripts/golive/carry-over.mjs`](../scripts/golive/carry-over.mjs) (A38). It
@@ -407,7 +432,7 @@ runs both.
 - [ ] **AGENT**: Report the full checked SHA, both verification rounds, actual exact-SHA CI/TEST results, final audit status, hosted/manual evidence and outstanding limits. Confirm the branch has not advanced since the accepted Preview.
 - [ ] **OWNER**: Explicitly approve that exact release only after sections1–7 and the DB-before-code plan are complete. Any new code/schema change invalidates the affected sign-off and requires its checks again.
 - [ ] **OWNER**: Perform the reviewed merge to `main` (the GitHub "Merge pull request" button, on your explicit decision); the coding agent does not merge or push `main`. `docs/handoff/OWNER_STEPS.md` Stage 8 says the same. Confirm which Production deployment serves traffic and its exact source.
-- [ ] **OWNER**: Inspect the Production migration job (`db-migrations-production`, which runs on every `main` push) and approve it only under the reviewed plan. If migrations were safely pre-applied it is a verified no-op. Confirm the Vercel deployment stayed un-aliased until the check passed, then confirm genuine history/types before admitting new traffic.
+- [ ] **OWNER**: Inspect the Production migration job (`db-migrations-production`, which runs on every `main` push) and approve it only under the reviewed plan. For the first release, promote the staged deployment by hand only after that job is green (section 5); later releases are held by the Deployment Check. Confirm genuine history/types before admitting new traffic.
 
 ## 9. Owner-operated LIVE smoke checks after separate release approval
 

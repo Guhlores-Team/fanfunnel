@@ -122,7 +122,7 @@ export function probeBatch7(db, psql) {
   };
 
   // ── catalog ───────────────────────────────────────────────────────────────
-  same("schema_version() is 73", q("select public.schema_version()"), "73");
+  same("schema_version() is 74", q("select public.schema_version()"), "74");
   same("legal_terms_version() is the batch-7 version (TS-01)", q("select public.legal_terms_version()"), "2026-11-11");
   same("DB-07: the seven ledger CHECKs exist and are validated", q(`select count(*) from pg_constraint where convalidated and conname in ('fan_passes_spins_granted_total_check','fans_spins_granted_total_check','fans_rl_count_check','prizes_stock_check','prizes_cost_cents_check','fan_passes_spins_remaining_check','fans_spins_remaining_check')`), "7");
   same("DB-03: the thirty free-text CHECKs exist and are validated on a clean database", q(`select count(*) from pg_constraint where convalidated and contype = 'c' and conname ~ '_len_check$|_shape_check$' and conrelid::regclass::text in ('fans','prizes','wheels','wheel_templates','campaigns','orgs','wishlists','dm_templates','prize_templates','campaign_packs','profiles','creator_applications')`), "30");
