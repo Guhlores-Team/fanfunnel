@@ -17338,7 +17338,7 @@ comment on function public.schema_version() is 'Migration level of this database
 -- chatter, ...). 0073 gave every owner an owner seat but skipped owners who
 -- already had a seat, and org_add_member still let an owner pick a narrower
 -- role. can_act_for() reads the seat's role, so such an owner could not manage
--- their own agency's creators.
+-- their own agency's creators. The same holds for an owner without any seat.
 
 create or replace function public.org_add_member(p_org uuid, p_email text, p_role org_role)
 returns text language plpgsql security definer set search_path = public, pg_temp as $$
@@ -17380,9 +17380,15 @@ $$;
 revoke execute on function public.org_add_member(uuid, text, public.org_role) from public, anon;
 grant execute on function public.org_add_member(uuid, text, public.org_role) to authenticated;
 
-update public.org_members m set role = 'owner'
-  from public.orgs o
- where o.id = m.org_id and o.owner_id = m.profile_id and m.role <> 'owner';
+insert into public.org_members (org_id, profile_id, role)
+  select o.id, o.owner_id, 'owner'::public.org_role from public.orgs o
+  on conflict (org_id, profile_id) do update set role = excluded.role
+  where org_members.role <> excluded.role;
+
+-- 0071 took INSERT and UPDATE from sessions but left DELETE, so an owner could
+-- delete their own seat past org_remove_member's check. Seats leave through the
+-- RPCs only.
+revoke delete on public.org_members from anon, authenticated;
 
 -- ── the migration level this database was built to ─────────────────────────
 create or replace function public.schema_version()

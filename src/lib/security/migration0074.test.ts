@@ -17,7 +17,8 @@ for (const name of ["schema.sql", "migrations_combined.sql"]) {
 const own = migration.slice(migration.indexOf("if lower(coalesce(v_owner.email"), migration.indexOf("if p_role = 'owner'"));
 check("the owner's own seat refuses a narrower role before it is written", own.indexOf("if p_role <> 'owner' then return 'invalid_role'") > 0
   && own.indexOf("if p_role <> 'owner'") < own.indexOf("insert into public.org_members"));
-check("existing narrower owner seats are repaired", /update public\.org_members m set role = 'owner'\s+from public\.orgs o\s+where o\.id = m\.org_id and o\.owner_id = m\.profile_id and m\.role <> 'owner';/.test(migration));
+check("narrower and missing owner seats are repaired", /select o\.id, o\.owner_id, 'owner'::public\.org_role from public\.orgs o\s+on conflict \(org_id, profile_id\) do update set role = excluded\.role/.test(migration));
+check("sessions cannot delete a seat directly", migration.includes("revoke delete on public.org_members from anon, authenticated;"));
 check("org_add_member stays closed to anon", migration.includes("revoke execute on function public.org_add_member(uuid, text, public.org_role) from public, anon;"));
 
 // A fan's next seed is never added outside the migration that hides it.
@@ -30,6 +31,6 @@ check("0059 adds the seed columns before it narrows the grants", m59.indexOf("ad
 // The owner's order: pause, update, promote, resume, copy creators.
 const guide = read("docs/handoff/GO_LIVE_SIMPLE.md");
 const day = guide.slice(guide.indexOf("## Part 11"));
-const order = ["pause-play.sql", "Press **Merge**", "**Approve** the database update", "→ **Promote** →", "resume-play.sql", "Copy the chosen test creators"].map((s) => day.indexOf(s));
+const order = ["pause-play.sql", "check-play.sql", "Press **Merge**", "**Approve** the database update", "→ **Promote** →", "resume-play.sql", "Copy the chosen test creators"].map((s) => day.indexOf(s));
 check(`the go-live steps stay in order (${order.join(",")})`, order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])));
 console.log(`0074 owner seat and go-live order: ${passed} checks passed`);

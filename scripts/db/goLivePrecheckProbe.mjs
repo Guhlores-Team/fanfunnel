@@ -132,8 +132,8 @@ export async function probeGoLivePrecheck({ psql, psqlAsync, db38, db72, dbLates
   const [knownFuncs, neededFuncs] = code.slice(code.indexOf("(values ("), code.indexOf("checks(ord")).split(/',\n/).slice(0, 2).map((part) => [...part.matchAll(/[a-z_0-9]+\([^)]*\)/g)].map((m) => m[0]).sort());
   const definers = [...new Set([db38, db72, dbLatest].flatMap((db) => functions(db, "and p.prosecdef")))].filter((s) => !s.startsWith("zz_")).sort();
   check(definers.length > 150 && JSON.stringify(knownFuncs) === JSON.stringify(definers), `the pre-check knows every owner-rights function by signature (${knownFuncs.length}/${definers.length})`);
-  const required = functions(db38, "").filter((s) => !s.startsWith("org_invite_")).sort();
-  check(required.length > 20 && JSON.stringify(neededFuncs) === JSON.stringify(required), `the pre-check asks for every 0038 function that 0042 does not restore (${neededFuncs.length}/${required.length})`);
+  const required = functions(db38, "").sort();
+  check(required.length > 20 && JSON.stringify(neededFuncs) === JSON.stringify(required), `the pre-check asks for every 0038 function (${neededFuncs.length}/${required.length})`);
   // DB-03: one row per free-text rule of 0073, with the rule's own expression.
   const migration = readFileSync(MIGRATION, "utf8");
   const rulesAt = migration.indexOf("-- ── DB-03 / ATK N-A");
@@ -184,6 +184,11 @@ export async function probeGoLivePrecheck({ psql, psqlAsync, db38, db72, dbLates
     must(late, "alter table public.spins drop column client_seed cascade; alter table public.fan_passes drop column next_server_seed cascade;");
     const lost = run(late).rows.filter((row) => /^STOP/.test(row.verdict)).map((row) => `${row.name}=${row.n}`);
     check(JSON.stringify(lost) === JSON.stringify(["Columns the update should already have put back=2"]), `a restorable column still missing after its migration is found (${lost.join("; ")})`);
+
+    const gone = clone(db72, "ffpre_gone"); temp.push(gone);
+    must(gone, "drop table public.org_invites cascade; drop function public.org_invite_respond(uuid, boolean);");
+    const absent = run(gone).rows.filter((row) => /^STOP/.test(row.verdict)).map((row) => `${row.name}=${row.n}`);
+    check(absent.includes("Functions the update relies on that are missing=1") && absent.includes("Columns the update should already have put back=5"), `a whole table and a function 0042 should have restored are found (${absent.join("; ")})`);
 
     // ---- M2: 0073 over a database at 0072 with over-long legacy rows -----------
     const legacy = clone(db72, "ffpre_m2"); temp.push(legacy);

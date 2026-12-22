@@ -80,7 +80,11 @@ order of likelihood; check System health first:
 2. **[dashboard]** Deployments → the current Production deployment → **Redeploy**. **The redeploy is
    mandatory**: Vercel applies an environment change only to a new deployment, and the page
    rewrites are built in at build time. Without it only API writes are paused and every page keeps
-   working.
+   working. **If Auto-assign Custom Production Domains is OFF** (it is, from before go-live day until
+   the Deployment Check is set up), Ready is not live: open the new deployment → **⋯** → **Promote**,
+   then open the site and see the "We'll be back soon" page. The same goes for step 4.
+   The code before the go-live release does not know `FF_MAINTENANCE`; there, see
+   **The go-live update failed**.
 3. While paused (`src/lib/ops/maintenance.ts`, the complete list):
    - **Still open:** `/dashboard`, `/admin`, `/login`, `/mfa`, `/auth/*` (sign-in links), `/maintenance`,
      `/privacy`, `/terms`, the app icons and static files; the APIs `/api/admin/*`, `/api/health`,
@@ -97,6 +101,16 @@ order of likelihood; check System health first:
    until that lands, plan pauses outside 04:00–05:00 UTC and expect the heartbeat e-mail.)
 4. To reopen: delete `FF_MAINTENANCE` (or set it to anything but `1`) and redeploy again (mandatory
    for the same reason).
+
+## The go-live update failed
+
+- **`db-migrations-production` is red, and nothing was promoted.** Do not promote, do not press Instant
+  Rollback, do not run `resume-play.sql`. The old site stays up with play paused; some of its pages may
+  fail, because part of the update can be in. No credit can be spent. Send the agent the red job's link;
+  the fix is a corrected migration in a new pull request (fix forward), or, if you decide so together,
+  restoring today's backup.
+- **The new version was promoted and is broken.** Play is still paused if `resume-play.sql` was not run.
+  If it was, run `scripts/golive/pause-play.sql` again. Then follow **Pause the site**, including the Promote step.
 
 ## E-mail down
 

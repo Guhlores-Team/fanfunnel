@@ -279,11 +279,13 @@ Residual gaps, stated plainly:
 - **Play is paused for the first release.** The old site spends a credit, then
   records the play in a separate request, so a play that straddles the update
   could lose the credit. The owner runs `scripts/golive/pause-play.sql` in the
-  LIVE SQL editor and waits 6 minutes; a trigger then refuses every spend of a
+  LIVE SQL editor, waits 6 minutes and runs the read-only
+  `scripts/golive/check-play.sql`, which finds a credit taken by a play that was
+  neither recorded nor refunded; a trigger refuses every spend of a
   fan's balance, on the old and the new version, until
   `scripts/golive/resume-play.sql`. Refunds and grants still work.
   `scripts/db/liveUpgradeProbe.mjs` (in the drift check) rehearses this on a
-  LIVE-shaped database with rows. These two pastes are the only hand-run writes.
+  LIVE-shaped database with rows. These two pastes (pause, resume) are the only hand-run writes.
 - **Old code meets the new schema.** The previous deployment keeps serving
   while migrations apply, so every migration must stay compatible with the
   code already live (expand, then contract in a later release). The check
@@ -324,7 +326,7 @@ Work through it in order on the day; every line names the mistake it prevents.
 - [ ] **OWNER + AGENT**: The multi-agency check and the two 0073 checks (SQL below) return what they should, and the 0072 browser-role check has been rehearsed on a fresh TEST clone of LIVE's schema: a failure at 0071 leaves 0039–0070 applied with no rollback, while the old code keeps serving.
 - [ ] **OWNER**: Today's LIVE backup is listed (the gate checks it too).
 - [ ] **OWNER**: Auto-assign Custom Production Domains is OFF (above).
-- [ ] **OWNER**: Run `scripts/golive/pause-play.sql` on LIVE ("play is paused") and wait 6 minutes. Calling it off before the approval: run `scripts/golive/resume-play.sql`.
+- [ ] **OWNER**: Run `scripts/golive/pause-play.sql` on LIVE ("play is paused"), wait 6 minutes, then run the read-only `scripts/golive/check-play.sql`: both lines `ok`, or stop (a play cut off before the pause left a credit to give back). Calling it off before the approval: run `scripts/golive/resume-play.sql`.
 - [ ] **OWNER**: Merge the PR (section 8). Vercel builds a staged Production deployment; the migration job waits for your approval.
 - [ ] **OWNER**: Approve `db-migrations-production` only after the lines above. Watch it: backup gate → `db push` → history read-back → green. The Production deployment must stay un-aliased until then. Red: do not promote, leave play paused, call the agent.
 - [ ] **OWNER + AGENT**: Confirm the staged deployment is the merge commit, then **Promote** it. Open the site and one fan link, then run `scripts/golive/resume-play.sql` ("play is on").
@@ -430,7 +432,7 @@ runs both.
 ## 8. Future release approval and owner merge
 
 - [ ] **AGENT**: Report the full checked SHA, both verification rounds, actual exact-SHA CI/TEST results, final audit status, hosted/manual evidence and outstanding limits. Confirm the branch has not advanced since the accepted Preview.
-- [ ] **OWNER**: Explicitly approve that exact release only after sections1–7 and the DB-before-code plan are complete. Any new code/schema change invalidates the affected sign-off and requires its checks again.
+- [ ] **OWNER**: Explicitly approve that exact release only after sections 1–4 and 7, and everything in section 5 that comes before the merge, are complete. Section 6 (carry-over) follows the release. Any new code/schema change invalidates the affected sign-off and requires its checks again.
 - [ ] **OWNER**: Perform the reviewed merge to `main` (the GitHub "Merge pull request" button, on your explicit decision); the coding agent does not merge or push `main`. `docs/handoff/OWNER_STEPS.md` Stage 8 says the same. Confirm which Production deployment serves traffic and its exact source.
 - [ ] **OWNER**: Inspect the Production migration job (`db-migrations-production`, which runs on every `main` push) and approve it only under the reviewed plan. For the first release, promote the staged deployment by hand only after that job is green (section 5); later releases are held by the Deployment Check. Confirm genuine history/types before admitting new traffic.
 

@@ -341,18 +341,26 @@ Environments: tick **Production** only → if the table says *Sensitive: yes*, s
 - [ ] 11.1 🤝 Check that today's live backup is listed (Part 1.4 link).
 - [ ] 11.2 🤝 Run the read-only pre-check together (I tell you exactly what to click and paste). Every line must say `ok`.
       Also check that step 6.3 is still **OFF**.
+- [ ] 11.2a 🤖 I read the live database's update history (read-only): it must list 0001–0038 and nothing else.
+- [ ] 11.2b 👤 Have one fan link of your own ready on the **live** site (dashboard → a fan → copy link; make a test fan if
+      you have none). You need it in 11.4d. Keep it private.
 - [ ] 11.3 👤 **Pause play**, so nobody can lose a spin during the update. Copy everything in
       https://github.com/Guhlores-Team/fanfunnel/blob/dashboard-redesign/scripts/golive/pause-play.sql , paste it into
       https://supabase.com/dashboard/project/ttlogfmogcccwiraaoae/sql/new and press **Run**. It says **play is paused**.
-      **Wait 6 minutes.** Fans keep every spin; the wheel just does not turn. Do not use the live dashboard until 11.4e.
+      **Wait 6 minutes.** The wheel does not turn meanwhile. Do not change anything in the live dashboard until 11.4e.
+- [ ] 11.3a 👤 **Check that every spin is accounted for.** Same page, this time paste
+      https://github.com/Guhlores-Team/fanfunnel/blob/dashboard-redesign/scripts/golive/check-play.sql → **Run**. Both lines must
+      say `ok`. If one says `STOP`, do not merge; send it to me (I find the spin and we give it back first).
 - [ ] 11.4 👤 Press **Merge** on the pull request. The new version is built, but it is not live yet.
 - [ ] 11.4b 👤 **Approve** the database update GitHub asks about. Wait until `db-migrations-production` is **green**.
-      Red? Stop and tell me; do not promote. Play stays paused.
+      Red? Stop and tell me; do not promote. Play stays paused (`docs/RUNBOOK.md`, "The go-live update failed").
+      Green: 🤖 I read the live update history again (it must end at the newest number) and compare the live tables with
+      the release before you promote.
 - [ ] 11.4c 👤 Open https://vercel.com/easy-simple-sites/fanfunnel/deployments → the newest **Production** deployment (I
       confirm it is the right one) → **⋯** → **Promote** → **Promote**. The new version is now live.
       **If something goes wrong, do NOT press Instant Rollback**: the old version does not work with the updated
       database. Tell me; we pause the site and fix forward (`docs/RUNBOOK.md`).
-- [ ] 11.4d 👤 Sign in on the live site and open one fan link. Both must load.
+- [ ] 11.4d 👤 Sign in on the live site and open your fan link from 11.2b (do not spin yet). Both must load.
 - [ ] 11.4e 👤 **Turn play back on.** Same page as 11.3, this time with
       https://github.com/Guhlores-Team/fanfunnel/blob/main/scripts/golive/resume-play.sql . It says **play is on**.
       Calling the go-live off **before** 11.4b? Run this file too (from the `dashboard-redesign` branch), and play is

@@ -5,7 +5,8 @@
 // legacy rows in it, for the caller's catalog comparison and other probes.
 //   * the pre-check says ok, except for the two settings the update changes;
 //   * scripts/golive/pause-play.sql stops the OLD site's play without touching a
-//     credit, lets a play that had already started finish or refund, and holds
+//     credit, lets a play that had already started finish or refund (which
+//     check-play.sql proves) and a grant be made or taken back, and holds
 //     through every migration (0049 grants claim_spin again halfway);
 //   * no migration leaves a fan's next seed readable by a signed-in role;
 //   * every value of every 0038 column survives, except the listed changes;
@@ -65,6 +66,7 @@ insert into public.creator_reports (creator_id, fan_id, reason, status) values (
 const CHANGED = [
   'creator_reports.status "actioned" -> "resolved"',
   'happy_hours.multiplier 8 -> 5',
+  'org_members has a new row',
   'org_members.role "analyst" -> "owner"',
   'profiles.display_name "admin-0038@example.test" -> null',
   'profiles.display_name "owner-0038@example.test" -> null',
@@ -110,44 +112,66 @@ export async function probeLiveUpgrade({ db, migrations, psql, psqlAsync, catalo
   check(pre.ok && JSON.stringify(stops) === JSON.stringify(["Happy hours above 5x (the update lowers them to 5x)=1", "Webhooks for an event the update does not know=1"]), `the pre-check names exactly the two settings the update changes (${stops.join("; ") || pre.err})`);
 
   // ---- pause play on the old version ------------------------------------------
-  const started = asService(`select public.claim_spin('${TOKEN}')`);
-  check(started.ok && balance() === "6/10,2/2", `a play starts on the old version (${balance()} ${started.err})`);
+  // Two plays are cut by the pause: one will be recorded, the other refunded.
+  // The legacy balances (3 of 10 spent, 2 plays recorded) are settled first.
+  must(`insert into public.spins (id, fan_pass_id, creator_id, wheel_id, fan_id, prize_label) values ('${id(74)}', '${PASS}', '${CREATOR}', '${WHEEL}', '${FAN}', 'Shoutout')`);
+  const accounted = () => script("check-play.sql").out.split("\n").map((l) => l.split("|")[1]?.slice(0, 4)).join(",");
+  check(accounted() === "STOP,ok", `check-play.sql stops while play is not paused (${accounted()})`);
+  const started = asService(`select public.claim_spin('${TOKEN}')`), second = asService(`select public.claim_spin('${TOKEN}')`);
+  check(started.ok && second.ok && balance() === "5/10,2/2", `two plays start on the old version (${balance()} ${started.err}${second.err})`);
   const off = `${db}_off`;
   must(`drop database if exists ${off}`, "postgres"); must(`create database ${off} template ${db}`, "postgres");
   const before38 = catalog(off);
   const paused = script("pause-play.sql");
   check(paused.ok && paused.out === "play is paused", `pause-play.sql runs (${paused.out} ${paused.err})`);
   const refused = asService(`select public.claim_spin('${TOKEN}')`);
-  check(!refused.ok && /play is paused for the release/.test(refused.err) && balance() === "6/10,2/2", `paused: the old site cannot spend a spin and no credit moves (${balance()} ${refused.err})`);
+  check(!refused.ok && /play is paused for the release/.test(refused.err) && balance() === "5/10,2/2", `paused: the old site cannot spend a spin and no credit moves (${balance()} ${refused.err})`);
   const finished = asService(`insert into public.spins (id, fan_pass_id, creator_id, wheel_id, fan_id, prize_label) values ('${id(73)}', '${PASS}', '${CREATOR}', '${WHEEL}', '${FAN}', 'Shoutout')`);
   check(finished.ok, `paused: a play that had started can still be recorded (${finished.err})`);
+  check(accounted() === "ok,STOP", `check-play.sql finds the other play's credit, taken but not settled (${accounted()})`);
   const refunded = asService(`select public.rollback_claimed_spin('${TOKEN}', null)`);
-  check(refunded.ok && balance() === "7/10,2/2", `paused: a play that had started can still be refunded (${balance()} ${refunded.err})`);
+  check(refunded.ok && balance() === "6/10,2/2", `paused: a play that had started can still be refunded (${balance()} ${refunded.err})`);
+  check(accounted() === "ok,ok", `check-play.sql says ok once every play is settled (${accounted()})`);
+  // The old top-up writes both totals, then puts both back if the grant row fails.
+  const topUp = asService(`update public.fan_passes set spins_remaining = 11, spins_granted_total = 15 where id = '${PASS}'`);
+  const undone = asService(`update public.fan_passes set spins_remaining = 6, spins_granted_total = 10 where id = '${PASS}'`);
+  check(topUp.ok && undone.ok && balance() === "6/10,2/2", `paused: a top-up works and can be taken back (${balance()} ${topUp.err}${undone.err})`);
   // Calling it off.
   check(script("pause-play.sql", off).ok && script("resume-play.sql", off).out === "play is on" && script("resume-play.sql", off).ok, "off: pausing, resuming and resuming twice run");
   const back = catalog(off);
   check(back.size === before38.size && [...back].every((l) => before38.has(l)), "off: the 0038 catalog is back exactly");
-  check(asService(`select public.claim_spin('${TOKEN}')`, off).ok && balance(off) === "5/10,2/2", `off: the old site plays again (${balance(off)})`);
+  check(asService(`select public.claim_spin('${TOKEN}')`, off).ok && balance(off) === "4/10,2/2", `off: the old site plays again (${balance(off)})`);
   must(`drop database ${off}`, "postgres");
 
   // ---- the update -------------------------------------------------------------
+  // An owner whose seat was deleted, and the deletion itself, which 0074 closes.
+  must(`insert into auth.users (id, email, email_confirmed_at) values ('${id(5)}', 'seatless-0038@example.test', now()); update public.profiles set approval_status = 'approved', is_active = true, display_name = 'Seatless' where id = '${id(5)}'; insert into public.orgs (id, name, owner_id) values ('${id(44)}', 'Seatless agency', '${id(5)}');`);
   const before = snapshot();
+  let applied = 0;
   for (const m of migrations) {
     const r = run(["--single-transaction", "-f", join(ROOT, "supabase/migrations", m)]);
     if (!r.ok) { check(false, `${m} applies over LIVE's drift and rows (${r.err})`); return { bad, checks }; }
     if (seedReadable()) check(false, `${m} leaves a fan's next seed readable by a signed-in creator`);
-    const now = Number(m.slice(0, 4)) < 73 ? asService(`select public.claim_spin('${TOKEN}')`) : { ok: false };
-    if (now.ok || balance() !== "7/10,2/2") check(false, `${m}: the old site can spend a spin while play is paused (${balance()})`);
+    // Refused by the pause, then by 0059 (revoked), then because 0073 drops it.
+    const now = asService(`select public.claim_spin('${TOKEN}')`), level = Number(m.slice(0, 4));
+    const why = level < 59 ? /play is paused for the release/ : level < 73 ? /permission denied for function claim_spin/ : /function public\.claim_spin\(unknown\) does not exist/;
+    if (now.ok || !why.test(now.err) || balance() !== "6/10,2/2") check(false, `${m}: the old site is not refused as expected while play is paused (${balance()} ${now.err})`);
+    applied++;
   }
-  check(true, "every migration applied");
+  check(applied === migrations.length && applied > 30, `the old site stays refused after each of the ${applied} migrations`);
   const after = snapshot();
-  const changes = new Set();
+  /** @type {string[]} */
+  const changes = [];
   for (const [key, row] of before) {
     const now = after.get(key);
-    if (!now) { changes.add(`${key} is gone`); continue; }
-    for (const col of Object.keys(row)) if (JSON.stringify(row[col]) !== JSON.stringify(now[col])) changes.add(`${key.split("/")[0]}.${col} ${JSON.stringify(row[col])} -> ${JSON.stringify(now[col])}`);
+    if (!now) { changes.push(`${key} is gone`); continue; }
+    for (const col of Object.keys(row)) if (JSON.stringify(row[col]) !== JSON.stringify(now[col])) changes.push(`${key.split("/")[0]}.${col} ${JSON.stringify(row[col])} -> ${JSON.stringify(now[col])}`);
   }
+  for (const key of after.keys()) if (!before.has(key)) changes.push(`${key.split("/")[0]} has a new row`);
   check(before.size > 25 && JSON.stringify([...changes].sort()) === JSON.stringify(CHANGED), `every legacy value survives except the listed ones (${before.size} rows; ${[...changes].sort().join("; ")})`);
+  const seats = must("select count(*) filter (where m.role = 'owner') || '/' || count(*) from public.orgs o left join public.org_members m on m.org_id = o.id and m.profile_id = o.owner_id");
+  const unseat = run(["-c", `begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${OWNER}","aal":"aal2"}', true), set_config('request.jwt.claim.sub', '${OWNER}', true); delete from public.org_members where org_id = '${id(41)}' and profile_id = '${OWNER}'; commit;`]);
+  check(seats === "2/2" && !unseat.ok && /permission denied for table org_members/.test(unseat.err), `every agency owner holds the owner seat and cannot delete it (${seats} ${unseat.err})`);
   const acts = must(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${OWNER}","aal":"aal2"}', true), set_config('request.jwt.claim.sub', '${OWNER}', true); select 'manage=' || public.can_act_for('${CREATOR}', 'manage'); select 'narrow=' || public.org_add_member('${id(41)}', 'owner-0038@example.test', 'analyst'); rollback;`);
   check(/^manage=true$/m.test(acts) && /^narrow=invalid_role$/m.test(acts), `the legacy agency owner manages the agency's creators and cannot narrow the own seat (${acts.replaceAll("\n", " ")})`);
 
@@ -157,9 +181,9 @@ export async function probeLiveUpgrade({ db, migrations, psql, psqlAsync, catalo
   const who = { fan: FAN, pass: PASS, token: TOKEN, creator: CREATOR };
   const attempt = await prep(who);
   const held = await psqlAsync(db, commitSql(who, attempt));
-  check(/play is paused for the release/.test(held.stderr || "") && balance() === "7/10,2/2", `the new version cannot spend a spin while paused (${balance()} ${(held.stderr || held.stdout || "").trim().slice(0, 160)})`);
+  check(/play is paused for the release/.test(held.stderr || "") && balance() === "6/10,2/2", `the new version cannot spend a spin while paused (${balance()} ${(held.stderr || held.stdout || "").trim().slice(0, 160)})`);
   check(script("resume-play.sql").out === "play is on", "resume-play.sql runs on the new version");
   const played = await psqlAsync(db, commitSql(who, attempt));
-  check(/"spin"/.test(played.stdout || "") && balance() === "6/10,2/2", `after resuming, the same play commits once (${balance()} ${(played.stderr || played.stdout || "").trim().slice(0, 160)})`);
+  check(/"spin"/.test(played.stdout || "") && balance() === "5/10,2/2", `after resuming, the same play commits once (${balance()} ${(played.stderr || played.stdout || "").trim().slice(0, 160)})`);
   return { bad, checks };
 }
