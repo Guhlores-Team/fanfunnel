@@ -14,7 +14,7 @@ One box at a time, top to bottom. Each step is one click or one thing to type.
 ## ✅ Already done
 
 **Progress (2026-11-20):** Parts 2–7 done except 2.9, 3.18 and 4.4 (wait for Supabase Pro), 4.6 (go-live day), 5.23–5.24, 6.2 (skipped) and 7.13 (go-live day).
-**Pick up at Part 8 (owner tests at home). Part 10 answered.**
+**Pick up at Part 8 (owner tests at home). Part 10 answered. Also open: 5.25 and 6.3–6.5 (added 2026-12-22).**
 
 
 - ✅ Domain `fanfunnel.app` bought (auto-renews), connected, padlock on, `www` goes to it.
@@ -216,6 +216,10 @@ LIVE project = `ttlogfmogcccwiraaoae`. Same clicks as Part 3, with these differe
 - [x] 5.22 👤 **Workflow permissions**: **Read repository contents and packages permissions**. Untick
       **Allow GitHub Actions to create and approve pull requests**. → **Save**.
 - [x] 5.23 🤖 Old pull request #42 closed (2026-11-20). 👤 Its branch: open https://github.com/Guhlores-Team/fanfunnel/pull/42 and click **Delete branch** at the bottom.
+- [ ] 5.25 👤 **Decide: public or private.** Checked 2026-12-22: the repository is **public**, so anyone can read the
+      code, the audit notes and the e-mail addresses in these docs. Before switching it to private, check the GitHub plan:
+      on lower plans, private repositories lose rulesets (5.15–5.19) and required reviewers (5.9), and the
+      go-live release depends on both.
 - [ ] 5.24 👤 Tell me "GitHub done". I check that the automatic checks still pass with the new settings.
 
 ---
@@ -233,6 +237,15 @@ LIVE project = `ttlogfmogcccwiraaoae`. Same clicks as Part 3, with these differe
     `KV_REST_API_URL`, `KV_REST_API_TOKEN`, `KV_URL`, `REDIS_URL`, `KV_REST_API_READ_ONLY_TOKEN` that shows
     **Production and Preview** and belongs to the OLD store: **⋯** → **Edit** → untick **Preview** → **Save**.
   - If anything looks confusing (two of the same name), stop and send me a screenshot.
+
+- [ ] 6.3 👤 **Hold new live code until the database is updated.** Open
+      https://vercel.com/easy-simple-sites/fanfunnel/settings/build-and-deployment#deployment-checks → **Add Checks** →
+      **GitHub** → choose `db-migrations-production` → save. Without this, new code can go live before its database.
+      (If the name is not offered yet, tell me; it may only appear after its first run on `main`.)
+- [ ] 6.4 👤 Open https://vercel.com/easy-simple-sites/fanfunnel/settings/environments/production and check that automatic
+      aliasing (assigning the live address) is **ON**.
+- [ ] 6.5 🤝 Prove the hold before go-live day (`docs/GO_LIVE.md` §5): I prepare a tiny code-only pull request, you merge
+      and approve it, and we check that the live address waits for the approval.
 
 ---
 
@@ -323,7 +336,7 @@ Environments: tick **Production** only → if the table says *Sensitive: yes*, s
 3. Second admin: ashandlynx@gmail.com. Before go-live: two-factor on their Gmail (2.9), and the address is in
    Production `ADMIN_EMAILS` (owner confirms). After go-live they sign up on fanfunnel.app and claim admin.
 4. Vercel team: just the owner.
-5. GitHub: the code stays private (it already is).
+5. GitHub: the owner wants the code private. Checked 2026-12-22: it is **public**. See step 5.25 before switching.
 6. Sign-in links: 24 hours (already set in 3.12 / 4.3).
 7. The owner presses Merge on go-live day.
 
@@ -335,6 +348,12 @@ Environments: tick **Production** only → if the table says *Sensitive: yes*, s
 - [ ] 11.2 🤝 Run the read-only pre-checks together (I tell you exactly what to click and paste).
 - [ ] 11.3 🤝 Copy the chosen test creators' setup to live (you run one command, I guide).
 - [ ] 11.4 👤 Press **Merge** on the pull request. 👤 Then **Approve** the database update GitHub asks about.
+      The live address must keep the old version until that job is green (step 6.3).
+      **If something goes wrong, do NOT press Instant Rollback**: the old version does not work with the updated
+      database. Tell me; we pause the site and fix forward (`docs/RUNBOOK.md`).
+- [ ] 11.4a 👤 **Within one hour of going live:** sign in as admin → **Admin › System health** → **Run checks now** and
+      follow the key-protection prompt. The schema line must say "as this release expects". Skipping this makes the
+      nightly job fail and the monitors report a false "down".
 - [ ] 11.5 🤝 Paste the e-mail templates on LIVE (like 3.16–3.17, live project).
 - [ ] 11.6 🤖 I make the old `fanfunnel.vercel.app` address send everyone to `fanfunnel.app`.
 - [ ] 11.7 🤝 The 5-minute check: site opens with the padlock, sign in, one test fan link, a password-reset
