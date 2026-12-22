@@ -23,6 +23,8 @@ const ROOT = join(import.meta.dirname, "../..");
 const PRECHECK = join(ROOT, "scripts/golive/live-precheck.sql");
 const MIGRATION = join(ROOT, "supabase/migrations/0073_batch7_hardening.sql");
 const NOT_YET = "ok (not in this database yet)";
+/** Columns of 0001..0038 that 0042 adds when missing, so the pre-check must not stop on them. */
+const RESTORED_BY_0042 = ["fan_passes.next_server_seed", "fan_passes.next_server_seed_hash", "spins.client_seed", "profiles.notify_new_spin", "profiles.notify_low_balance", "profiles.notify_messages"];
 /** Checks each level cannot evaluate yet (the column is created by 0073). */
 const SKIPPED = ["Text over the size limit: creator_applications.decision_reason (500 characters)"];
 
@@ -77,6 +79,7 @@ select pg_temp.plant('creator_applications', jsonb_build_object('profile_id', '0
   'audience_size', repeat('a', 121), 'note', repeat('n', 1001), 'email', repeat('e', 321), 'decision_reason', repeat('r', 501)));
 select pg_temp.plant('creator_applications', jsonb_build_object('profile_id', '00000000-0000-4000-8000-00000000bbbb'));
 select pg_temp.plant('creator_reports', jsonb_build_object('status', 'escalated'));
+alter table public.spins drop column prize_image_url cascade;
 create table public.zz_precheck_open (id integer);
 create policy zz_precheck_true on public.wishlists for select using (true);
 create function public.zz_precheck_foreign() returns integer language sql as 'select 1';
@@ -115,7 +118,10 @@ export async function probeGoLivePrecheck({ psql, psqlAsync, db38, db72, dbLates
   check(declared.length >= 45 && new Set(declared.map((c) => c.name)).size === declared.length && new Set(declared.map((c) => c.ord)).size === declared.length, `the pre-check declares its checks once each (${declared.length})`);
   check(declared.every((c) => /^select /.test(c.query) && !c.query.includes(";") && !/\b(insert|update|delete|alter|create|drop|grant|revoke|truncate|copy|call|lock|set)\b/i.test(c.query)), "every check is one SELECT");
   check(declared.every((c) => /^STOP: /.test(c.stop)), "every check has a STOP verdict in plain words");
-  check(/^\s*with known\(names\) as \(/.test(code) && code.replace(/'(?:[^']|'')*'/g, "''").split(";").filter((part) => part.trim()).length === 1, "the pre-check is a single statement (the SQL editor shows one grid)");
+  check(/^\s*with known\(names, cols\) as \(/.test(code) && code.replace(/'(?:[^']|'')*'/g, "''").split(";").filter((part) => part.trim()).length === 1, "the pre-check is a single statement (the SQL editor shows one grid)");
+  const listed = /'\s*,\s*((?:'[^']*'\s*(?:\|\|)?\s*)+)\)\)/.exec(code)?.[1].match(/[a-z_0-9]+\.[a-z_0-9]+/g) ?? [];
+  const at38 = must(db38, `select c.relname || '.' || a.attname from pg_class c join pg_attribute a on a.attrelid = c.oid where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname <> 'org_invites' and a.attnum > 0 and not a.attisdropped`).split("\n").filter((c) => !RESTORED_BY_0042.includes(c));
+  check(at38.length > 100 && JSON.stringify([...listed].sort()) === JSON.stringify([...at38].sort()), `the pre-check lists every 0038 column that 0042 does not restore (${listed.length}/${at38.length})`);
   // DB-03: one row per free-text rule of 0073, with the rule's own expression.
   const migration = readFileSync(MIGRATION, "utf8");
   const rulesAt = migration.indexOf("-- ── DB-03 / ATK N-A");

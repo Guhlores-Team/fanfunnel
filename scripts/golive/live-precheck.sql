@@ -17,7 +17,8 @@
 -- limit switched off); and what the final check of 0073 refuses in the
 -- catalog (tables without row security or a policy, wide-open policies,
 -- objects of another role, rights granted to PUBLIC, unknown owner-rights
--- functions). It runs at every migration level from 0038 on: a check whose
+-- functions); and columns of 0001..0038 that are missing and that 0042 does not
+-- put back. It runs at every migration level from 0038 on: a check whose
 -- table or column does not exist yet is skipped, not failed.
 --
 -- scripts/db/goLivePrecheckProbe.mjs (run by the schema drift check) proves
@@ -26,7 +27,7 @@
 -- against the newest level. Keep the free-text rows equal to the DB-03 rule
 -- list of 0073 and the function list equal to the SECURITY DEFINER functions
 -- the migrations create; the probe fails when they drift.
-with known(names) as (values (
+with known(names, cols) as (values (
     '_bingo_ready_error _commit_bingo_bonus _create_pass_grant_core _creator_actor_allowed ' ||
     '_creator_actor_context_valid _creator_actor_grant_allowed _creator_default_wheel _creator_request_finish ' ||
     '_creator_request_grant_erased _creator_request_open _creator_request_receipt _default_redemption_due ' ||
@@ -65,7 +66,52 @@ with known(names) as (values (
     'set_creator_note set_creator_theme set_display_name set_fan_chat_mute set_fan_pass_game ' ||
     'set_leaderboard_enabled set_notification_prefs set_notifications_seen set_onboarding_dismissed ' ||
     'set_prize_delivery set_public_profile set_pwa_icon_mode set_redemption_state sync_code_prize_stock ' ||
-    'sync_fan_spin_aggregate sync_profile_email webhooks_cap wipe_my_spin_attempts witness_chase_stock_debit ')),
+    'sync_fan_spin_aggregate sync_profile_email webhooks_cap wipe_my_spin_attempts witness_chase_stock_debit ',
+    'autopilot_dismissals.creator_id autopilot_dismissals.dedupe_key autopilot_dismissals.snooze_until ' ||
+    'autopilot_dismissals.created_at campaign_packs.id campaign_packs.creator_id campaign_packs.campaign_id ' ||
+    'campaign_packs.label campaign_packs.spins campaign_packs.amount_cents campaign_packs.bonus_spins ' ||
+    'campaign_packs.sort_order campaign_packs.created_at campaigns.id campaigns.creator_id campaigns.name ' ||
+    'campaigns.is_active campaigns.created_at campaigns.pinned_wheel_id creator_applications.id ' ||
+    'creator_applications.profile_id creator_applications.display_name creator_applications.email ' ||
+    'creator_applications.socials creator_applications.audience_size creator_applications.note ' ||
+    'creator_applications.status creator_applications.created_at creator_applications.decided_at ' ||
+    'creator_reports.id creator_reports.creator_id creator_reports.fan_id creator_reports.token ' ||
+    'creator_reports.reason creator_reports.detail creator_reports.status creator_reports.created_at ' ||
+    'dm_templates.id dm_templates.creator_id dm_templates.title dm_templates.body dm_templates.created_at ' ||
+    'fan_passes.id fan_passes.token fan_passes.creator_id fan_passes.wheel_id fan_passes.fan_id ' ||
+    'fan_passes.is_active fan_passes.created_at fan_passes.last_spin_at fan_passes.campaign_id ' ||
+    'fan_passes.self_excluded_at fan_passes.spins_remaining fan_passes.spins_granted_total fans.id ' ||
+    'fans.creator_id fans.handle fans.display_name fans.notes fans.spins_remaining fans.spins_granted_total ' ||
+    'fans.created_at fans.tags fans.pity_counter fans.leaderboard_opt_in fans.referral_code ' ||
+    'fans.referred_by_fan_id fans.referral_credited fans.acked_at fans.last_spin_at fans.blocked_at ' ||
+    'fans.rl_window_start fans.rl_count grants.id grants.creator_id grants.fan_id grants.campaign_id ' ||
+    'grants.spins grants.amount_cents grants.created_at grants.bonus_spins grants.fan_pass_id happy_hours.id ' ||
+    'happy_hours.creator_id happy_hours.wheel_id happy_hours.multiplier happy_hours.starts_at ' ||
+    'happy_hours.ends_at happy_hours.created_at messages.id messages.creator_id messages.fan_id ' ||
+    'messages.sender messages.body messages.read_at messages.created_at org_member_creators.member_id ' ||
+    'org_member_creators.creator_id org_members.id org_members.org_id org_members.profile_id org_members.role ' ||
+    'org_members.created_at orgs.id orgs.name orgs.owner_id orgs.billing_model orgs.created_at ' ||
+    'prize_templates.id prize_templates.creator_id prize_templates.label prize_templates.description ' ||
+    'prize_templates.rarity prize_templates.weight prize_templates.color prize_templates.emoji ' ||
+    'prize_templates.created_at prizes.id prizes.wheel_id prizes.label prizes.description prizes.rarity ' ||
+    'prizes.weight prizes.color prizes.emoji prizes.stock prizes.sort_order prizes.created_at ' ||
+    'prizes.image_url prizes.cost_cents profiles.id profiles.email profiles.display_name profiles.role ' ||
+    'profiles.is_active profiles.features profiles.created_at profiles.leaderboard_enabled ' ||
+    'profiles.chat_intro profiles.chat_outro profiles.approval_status profiles.public_slug profiles.tip_url ' ||
+    'profiles.public_tagline profiles.org_id profiles.avatar_url profiles.creator_note ' ||
+    'profiles.onboarding_dismissed redemptions.id redemptions.spin_id redemptions.creator_id ' ||
+    'redemptions.status redemptions.notes redemptions.fulfilled_at redemptions.created_at redemptions.due_at ' ||
+    'referrals.id referrals.creator_id referrals.referrer_fan_id referrals.referred_fan_id ' ||
+    'referrals.bonus_spins referrals.credited_at referrals.created_at spins.id spins.fan_pass_id ' ||
+    'spins.creator_id spins.wheel_id spins.fan_id spins.prize_id spins.prize_label spins.prize_rarity ' ||
+    'spins.created_at spins.campaign_id spins.prize_image_url spins.share_id spins.server_seed ' ||
+    'spins.server_seed_hash spins.nonce webhooks.id webhooks.creator_id webhooks.url webhooks.event ' ||
+    'webhooks.created_at wheel_templates.id wheel_templates.creator_id wheel_templates.name ' ||
+    'wheel_templates.title wheel_templates.subtitle wheel_templates.brand_color wheel_templates.prizes ' ||
+    'wheel_templates.created_at wheels.id wheels.creator_id wheels.title wheels.subtitle wheels.brand_color ' ||
+    'wheels.is_active wheels.archived_at wheels.created_at wheels.updated_at wheels.active_from ' ||
+    'wheels.active_until wheels.label_color wheels.label_size wishlists.id wishlists.creator_id ' ||
+    'wishlists.fan_id wishlists.prize_id wishlists.prize_label wishlists.prize_rarity wishlists.created_at')),
 checks(ord, name, needs, query, stop) as (values
   (10, 'Fans with a negative spin balance', array['fans.spins_remaining']::text[], 'select count(*) as n from public.fans where spins_remaining < 0',
       'STOP: these rows hold a negative number. The update refuses them or resets them without telling you. Do not go live; send this line to the developer.'),
@@ -156,7 +202,9 @@ checks(ord, name, needs, query, stop) as (values
   (73, 'Table rights given to PUBLIC', array[]::text[], 'select count(*) as n from information_schema.table_privileges where table_schema = ''public'' and grantee = ''PUBLIC''',
       'STOP: a table in the public schema grants rights to every database role (PUBLIC); the update''s final check may refuse it. Do not go live; send this line to the developer.'),
   (74, 'Owner-rights functions this release does not know', array[]::text[], 'select count(*) as n from pg_proc f where f.pronamespace = ''public''::regnamespace and f.prosecdef and not exists (select 1 from pg_depend d where d.classid = ''pg_proc''::regclass and d.objid = f.oid and d.deptype = ''e'') and f.proname <> all (string_to_array((select names from known), '' ''))',
-      'STOP: a function that runs with owner rights is not part of this release, and the update''s final check may refuse it. Do not go live; send this line to the developer.')
+      'STOP: a function that runs with owner rights is not part of this release, and the update''s final check may refuse it. Do not go live; send this line to the developer.'),
+  (75, 'Columns the update relies on that are missing', array[]::text[], 'select count(*) as n from unnest(string_to_array((select cols from known), '' '')) need where not exists (select 1 from pg_attribute a where a.attrelid = to_regclass(''public.'' || split_part(need, ''.'', 1)) and a.attname = split_part(need, ''.'', 2) and a.attnum > 0 and not a.attisdropped)',
+      'STOP: this database is missing a column that an earlier update should have created, so the update would stop halfway. Do not go live; send this line to the developer.')
 ),
 ran as (
   select c.ord, c.name, c.stop,
@@ -167,7 +215,7 @@ ran as (
                     where a.attrelid = to_regclass('public.' || split_part(need, '.', 1))
                       and a.attname = split_part(need, '.', 2) and a.attnum > 0 and not a.attisdropped))
               then null
-              else substring(query_to_xml(replace(c.query, '(select names from known)', quote_literal((select names from known))), false, true, '')::text from '<n>(-?[0-9]+)</n>')::bigint
+              else substring(query_to_xml(replace(replace(c.query, '(select names from known)', quote_literal((select names from known))), '(select cols from known)', quote_literal((select cols from known))), false, true, '')::text from '<n>(-?[0-9]+)</n>')::bigint
          end as n
     from checks c
 )
