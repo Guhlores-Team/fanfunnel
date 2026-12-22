@@ -149,6 +149,8 @@ export async function probeLiveUpgrade({ db, migrations, psql, psqlAsync, catalo
   const before = snapshot();
   let applied = 0;
   for (const m of migrations) {
+    // 0073 seats every owner; a seat deleted after it is 0074's to repair.
+    if (m.startsWith("0074_")) must(`delete from public.org_members where org_id = '${id(44)}'`);
     const r = run(["--single-transaction", "-f", join(ROOT, "supabase/migrations", m)]);
     if (!r.ok) { check(false, `${m} applies over LIVE's drift and rows (${r.err})`); return { bad, checks }; }
     if (seedReadable()) check(false, `${m} leaves a fan's next seed readable by a signed-in creator`);

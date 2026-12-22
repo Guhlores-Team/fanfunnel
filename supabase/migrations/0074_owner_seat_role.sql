@@ -46,15 +46,19 @@ $$;
 revoke execute on function public.org_add_member(uuid, text, public.org_role) from public, anon;
 grant execute on function public.org_add_member(uuid, text, public.org_role) to authenticated;
 
-insert into public.org_members (org_id, profile_id, role)
-  select o.id, o.owner_id, 'owner'::public.org_role from public.orgs o
-  on conflict (org_id, profile_id) do update set role = excluded.role
-  where org_members.role <> excluded.role;
-
 -- 0071 took INSERT and UPDATE from sessions but left DELETE, so an owner could
 -- delete their own seat past org_remove_member's check. Seats leave through the
--- RPCs only.
-revoke delete on public.org_members from anon, authenticated;
+-- RPCs only. One block, so that no delete already allowed lands after the repair.
+do $$
+begin
+  set local lock_timeout = '5s';
+  lock table public.org_members in share row exclusive mode;
+  insert into public.org_members (org_id, profile_id, role)
+    select o.id, o.owner_id, 'owner'::public.org_role from public.orgs o
+    on conflict (org_id, profile_id) do update set role = excluded.role
+    where org_members.role <> excluded.role;
+  revoke delete on public.org_members from anon, authenticated;
+end $$;
 
 -- ── the migration level this database was built to ─────────────────────────
 create or replace function public.schema_version()

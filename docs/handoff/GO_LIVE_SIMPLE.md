@@ -342,6 +342,8 @@ Environments: tick **Production** only → if the table says *Sensitive: yes*, s
 - [ ] 11.2 🤝 Run the read-only pre-check together (I tell you exactly what to click and paste). Every line must say `ok`.
       Also check that step 6.3 is still **OFF**.
 - [ ] 11.2a 🤖 I read the live database's update history (read-only): it must list 0001–0038 and nothing else.
+      I also check that every live link's spins add up **before** the pause (granted = left + played), so that 11.3a
+      can only find something new.
 - [ ] 11.2b 👤 Have one fan link of your own ready on the **live** site (dashboard → a fan → copy link; make a test fan if
       you have none). You need it in 11.4d. Keep it private.
 - [ ] 11.3 👤 **Pause play**, so nobody can lose a spin during the update. Copy everything in

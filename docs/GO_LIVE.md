@@ -432,7 +432,7 @@ runs both.
 ## 8. Future release approval and owner merge
 
 - [ ] **AGENT**: Report the full checked SHA, both verification rounds, actual exact-SHA CI/TEST results, final audit status, hosted/manual evidence and outstanding limits. Confirm the branch has not advanced since the accepted Preview.
-- [ ] **OWNER**: Explicitly approve that exact release only after sections 1–4 and 7, and everything in section 5 that comes before the merge, are complete. Section 6 (carry-over) follows the release. Any new code/schema change invalidates the affected sign-off and requires its checks again.
+- [ ] **OWNER**: Explicitly approve that exact release only after sections 1–4, section 7 except switching Preview protection back on (that follows the release, `GO_LIVE_SIMPLE.md` 11.8), and everything in section 5 that comes before the merge, are complete. Section 6 (carry-over) follows the release. Any new code/schema change invalidates the affected sign-off and requires its checks again.
 - [ ] **OWNER**: Perform the reviewed merge to `main` (the GitHub "Merge pull request" button, on your explicit decision); the coding agent does not merge or push `main`. `docs/handoff/OWNER_STEPS.md` Stage 8 says the same. Confirm which Production deployment serves traffic and its exact source.
 - [ ] **OWNER**: Inspect the Production migration job (`db-migrations-production`, which runs on every `main` push) and approve it only under the reviewed plan. For the first release, promote the staged deployment by hand only after that job is green (section 5); later releases are held by the Deployment Check. Confirm genuine history/types before admitting new traffic.
 

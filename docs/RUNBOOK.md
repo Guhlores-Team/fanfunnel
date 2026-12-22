@@ -100,7 +100,8 @@ order of likelihood; check System health first:
    (Batch-7 OPS3-04 proposes exempting the cron, error reports, push and the account set-up pages;
    until that lands, plan pauses outside 04:00–05:00 UTC and expect the heartbeat e-mail.)
 4. To reopen: delete `FF_MAINTENANCE` (or set it to anything but `1`) and redeploy again (mandatory
-   for the same reason).
+   for the same reason). If play was paused in the database (`pause-play.sql`), also run
+   `scripts/golive/resume-play.sql` once the site is open and works; until then every play is refused.
 
 ## The go-live update failed
 
